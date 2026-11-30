@@ -1,0 +1,4 @@
+Flask
+mysql-connector-python
+certifi
+gunicorn; sys_platform != "win32"

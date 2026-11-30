@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Data Engineering Learning Hub</title>
+    <link rel="stylesheet" href="styles.css">
+    <script defer src="vendor/chart.js"></script>
+    <script defer src="app.js"></script>
+</head>
+
+<body>
+    <header><strong><span class="mark">RP</span> Learning Hub</strong><small>Local workspace · Sample data</small>
+    </header>
+    <div class="layout">
+        <nav aria-label="Workspace"><a href="#overview">Overview</a><a href="#planner">Study planner</a><a
+                href="#analytics">Performance</a><a href="#roadmap">Learning material</a><a href="#games">Skill
+                games</a><a href="#focus">Focus guard</a><a href="#news">AI intelligence</a><a href="#jobs">Career
+                tracker</a><a href="#portfolio">Portfolio demo</a></nav>
+        <main>
+            <div id="overview">
+                <h1>Learning workspace</h1>
+                <div class="hero">
+                    <div><small>MONTH 01 / 06</small>
+
+                        <p>Build a sales pipeline from raw rows to a weekly report.</p><a href="#roadmap">View learning
+                            roadmap →</a>
+                    </div>
+                </div>
+            </div>
+            <section id="planner">
+                <h2>Daily study planner</h2><label>Study date <input type="date" id="day"></label>
+                <p id="summary" aria-live="polite"></p>
+                <div id="tasks"></div><small id="storage"></small>
+            </section>
+            <section id="analytics">
+                <h2>Weekly performance</h2>
+                <p id="week">Weekly Progress</p>
+                <p id="weekly-totals"></p>
+                <h3>Weekly activity completion</h3>
+                <ul id="activity-progress"></ul>
+                <p id="weekly-advice"></p>
+                <h3>Monthly summary</h3>
+                <p id="monthly-summary"></p>
+                <div class="plot"><canvas id="chart" aria-label="Daily task completion" role="img"></canvas></div><small
+                    id="details"></small>
+                <p>Sunday is a rest day. Saturday is your weekly review.</p>
+            </section>
+            <section id="roadmap">
+                <h2>Six-month roadmap</h2>
+                <ol id="months"></ol><a href="https://learn.microsoft.com/training/">Microsoft Learn</a> · <a
+                    href="https://github.com/DataTalksClub/data-engineering-zoomcamp">Data Engineering Zoomcamp</a>
+            </section>
+            <section id="games">
+                <h2>Skill games</h2>
+                <details>
+                    <summary>Try a SQL warm-up</summary>
+                    <p>Which clause filters grouped results after aggregation?</p><button>WHERE</button>
+                    <button>HAVING</button>
+                    <p id="answer" aria-live="polite"></p>
+                </details>
+            </section>
+            <section id="focus">
+                <h2>Focus guard</h2>
+                <p>30-day One Path Challenge</p>
+                <p>Finish one pipeline before starting another course. Save extra topics for your Saturday review.</p>
+            </section>
+            <section id="news">
+                <h2>Daily AI Intelligence</h2>
+                <p>No reports imported yet. Authorized email imports arrive in Phase 5.</p>
+            </section>
+            <section id="jobs">
+                <h2>Internship &amp; career tracker</h2>
+                <p>No verified opportunities imported yet. Application tracking arrives in Phase 4.</p>
+            </section>
+            <section id="portfolio">
+                <h2>Portfolio demo</h2>
+                <p>This local prototype uses sample activities. Private sign-in and a separate read-only public demo are
+                    planned for later phases.</p>
+            </section>
+        </main>
+    </div>
+</body>
+
+</html>

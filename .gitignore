@@ -1,0 +1,21 @@
+# Local Python environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Local secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Database exports and backups
+dumps/
+backups/
+*.sql
+*.zip
+
+# Logs
+*.log
