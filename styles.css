@@ -266,3 +266,107 @@ main>[hidden] {
 #week[data-status="low"] {
     color: #b91c1c;
 }
+
+/* Dashboard account bar */
+#logout-form.account-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 16px;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding: 14px 24px;
+    background: #111c2e;
+    border-bottom: 1px solid #29364b;
+    color: #f1f5f9;
+}
+
+.account-profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.account-avatar {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #20385c;
+    color: #bfdbfe;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.account-details {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.account-details strong {
+    font-size: 14px;
+}
+
+.account-details>span {
+    font-size: 12px;
+    color: #a8b6ca;
+}
+
+#logout-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: auto;
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 16px;
+    border: 1px solid #52647e;
+    border-radius: 8px;
+    background: #18263c;
+    color: #f1f5f9;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#logout-button:hover:not(:disabled) {
+    background: #263b59;
+    border-color: #93c5fd;
+}
+
+#logout-button:focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 3px;
+}
+
+#logout-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+#logout-message {
+    color: #fca5a5;
+    font-size: 13px;
+}
+
+#logout-message:empty {
+    display: none;
+}
+
+@media (max-width: 480px) {
+    #logout-form.account-bar {
+        padding: 12px;
+        gap: 12px;
+    }
+
+    #logout-message:not(:empty) {
+        width: 100%;
+        text-align: right;
+    }
+}

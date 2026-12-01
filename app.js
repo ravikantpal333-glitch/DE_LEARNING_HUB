@@ -234,6 +234,7 @@ function render() {
   }
 
   el('weekly-advice').textContent = advice;
+
   const selectedMonth = selected.value.slice(0, 7);
 
   const monthTasks = databaseTasks.filter(task =>
@@ -280,7 +281,7 @@ async function saveTask(task, checked) {
   try {
     const started = performance.now();
     const wallStarted = Date.now();
-    const response = await fetch('/api/tasks/' + task.id, {
+    const response = await apiFetch('/api/tasks/' + task.id, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
@@ -335,7 +336,7 @@ async function loadTasks() {
   el('week').textContent = 'Loading progress…';
   try {
     // Prepare only the selected date, then read the saved history.
-    const preparation = await fetch('/api/tasks/ensure', {
+    const preparation = await apiFetch('/api/tasks/ensure', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ date: selected.value }),
@@ -345,7 +346,7 @@ async function loadTasks() {
       throw new Error('Replace server.py and restart Flask on port 5000.');
     }
     if (!preparation.ok) throw new Error('MySQL could not prepare daily tasks.');
-    const response = await fetch('/api/tasks', {
+    const response = await apiFetch('/api/tasks', {
       cache: 'no-store',
       signal: AbortSignal.timeout(15000)
     });
@@ -399,3 +400,82 @@ function showTab() {
 window.addEventListener('hashchange', showTab);
 showTab();
 loadTasks();
+
+
+async function prepareLogout() {
+  const button = document.getElementById("logout-button");
+  const tokenInput = document.getElementById("logout-token");
+  const message = document.getElementById("logout-message");
+
+  if (!button || !tokenInput || !message) return;
+
+  try {
+    const response = await apiFetch("/api/csrf");
+
+    if (response.status === 401) {
+      window.location.assign("/login");
+      return;
+    }
+
+    if (!response.ok) {
+      throw new Error("Unable to load security token");
+    }
+
+    const data = await response.json();
+
+    if (!data.csrf_token) {
+      throw new Error("Missing security token");
+    }
+
+    tokenInput.value = data.csrf_token;
+    button.disabled = false;
+  } catch (error) {
+    message.textContent = "Logout unavailable. Refresh and try again.";
+  }
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", prepareLogout);
+} else {
+  prepareLogout();
+}
+
+async function apiFetch(url, options = {}) {
+  const method = (options.method || "GET").toUpperCase();
+  const headers = new Headers(options.headers);
+
+  const changesData = !["GET", "HEAD", "OPTIONS"].includes(method);
+
+  if (changesData) {
+    const tokenResponse = await fetch("/api/csrf");
+
+    if (tokenResponse.status === 401) {
+      window.location.assign("/login");
+      throw new Error("Please log in again.");
+    }
+
+    if (!tokenResponse.ok) {
+      throw new Error("Unable to load security token.");
+    }
+
+    const data = await tokenResponse.json();
+
+    if (!data.csrf_token) {
+      throw new Error("Missing security token.");
+    }
+
+    headers.set("X-CSRF-Token", data.csrf_token);
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers: headers,
+  });
+
+  if (response.status === 401) {
+    window.location.assign("/login");
+    throw new Error("Please log in again.");
+  }
+
+  return response;
+}

@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<style>
+    * {
+        box-sizing: border-box;
+    }
+
+    body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+        font-family: "Segoe UI", Arial, sans-serif;
+        color: #f1f5f9;
+        background:
+            radial-gradient(ellipse at center,
+                #142b48 0%,
+                #080f1d 65%);
+    }
+
+    main {
+        width: 100%;
+        max-width: 360px;
+        padding: 26px 24px;
+        background: #111c2e;
+        border: 2px solid #34465e;
+        border-top: 3px solid #2583ff;
+        border-radius: 20px;
+        box-shadow: 18px 18px 55px rgb(0 0 0 / 30%);
+    }
+
+    .brand {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-bottom: 18px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 1px;
+    }
+
+    .brand-icon {
+        width: 19px;
+        height: 19px;
+        border: 2px solid #2583ff;
+        border-radius: 5px;
+    }
+
+    h1 {
+        margin: 0;
+        text-align: center;
+        font-size: 25px;
+        line-height: 1;
+    }
+
+    .subtitle {
+        margin: 8px 0 22px;
+        color: #a8b6ca;
+        text-align: center;
+        font-size: 13px;
+        line-height: 1.5;
+    }
+
+    .field {
+        margin-bottom: 10px;
+    }
+
+    label {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    input:not([type="hidden"]) {
+        width: 100%;
+        min-height: 44px;
+        padding: 10px 12px;
+        border: 1px solid #41516b;
+        border-radius: 8px;
+        background: #0c1728;
+        color: #f1f5f9;
+        font: inherit;
+        font-size: 16px;
+    }
+
+    input::placeholder {
+        color: #94a3b8;
+        font-size: 13px;
+    }
+
+    input:focus-visible,
+    button:focus-visible {
+        outline: 2px solid #60a5fa;
+        outline-offset: 3px;
+    }
+
+    button {
+        width: 100%;
+        min-height: 44px;
+        margin-top: 3px;
+        border: 0;
+        border-radius: 8px;
+        background: #2563eb;
+        color: white;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    button:hover {
+        background: #1d4ed8;
+    }
+
+    .footer-note {
+        margin: 18px 0 0;
+        text-align: center;
+        color: #94a3b8;
+        font-size: 12px;
+    }
+
+    .login-error {
+        margin: 0 0 16px;
+        padding: 10px 12px;
+        border: 1px solid #85454e;
+        border-radius: 8px;
+        background: #351d29;
+        color: #fecaca;
+        font-size: 13px;
+        line-height: 1.5;
+    }
+</style>
+
+
+
+
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Login | Data Engineering Learning Hub</title>
+</head>
+
+<body>
+    <main aria-labelledby="login-title">
+        <div class="brand">
+            <span class="brand-icon" aria-hidden="true"></span>
+            <span>DE LEARNING HUB</span>
+        </div>
+
+        <h1 id="login-title">Welcome back</h1>
+        <p class="subtitle">Sign in to your learning dashboard</p>
+
+        {% if error %}
+        <p class="login-error" role="alert">{{ error }}</p>
+        {% endif %}
+
+        <form method="post" action="/login">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+            <div class="field">
+                <label for="username">Username</label>
+                <input id="username" name="username" type="text" placeholder="Enter username" autocomplete="username"
+                    required>
+            </div>
+
+            <div class="field">
+                <label for="password">Password</label>
+                <input id="password" name="password" type="password" placeholder="Enter password"
+                    autocomplete="current-password" required>
+            </div>
+
+            <button type="submit">Sign in</button>
+        </form>
+
+
+    </main>
+</body>
+
+</html>

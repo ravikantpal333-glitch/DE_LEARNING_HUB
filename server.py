@@ -1,11 +1,29 @@
 from datetime import date, timedelta
 #from getpass import getpass
+import secrets
+from flask import session
+from flask import redirect, url_for
+from werkzeug.security import check_password_hash
 import os 
 import certifi
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory, render_template
 import mysql.connector
 
 app = Flask(__name__)
+
+app.config.update(
+    SECRET_KEY=os.environ["FLASK_SECRET_KEY"],
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=(
+        os.environ.get("SESSION_COOKIE_SECURE", "true").lower() == "true"
+    ),
+)
+
+app.config["LOGIN_USERNAME"] = os.environ["LOGIN_USERNAME"]
+app.config["LOGIN_PASSWORD_HASH"] = os.environ["LOGIN_PASSWORD_HASH"]
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=10)
+
 
 DB_TARGET = os.environ.get("DB_TARGET", "mysql").strip().lower()
 
@@ -90,10 +108,115 @@ DAILY_PLAN = [
 ]
 
 
+@app.before_request
+def require_login():
+    public_endpoints = {"login", "dashboard_files", "static"}
+
+    if request.endpoint in public_endpoints:
+        return None
+
+    if not session.get("authenticated"):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Login required"}), 401
+
+        return redirect(url_for("login"))
+
+    is_api = request.path.startswith("/api/")
+    changes_data = request.method not in ("GET", "HEAD", "OPTIONS")
+
+    if is_api and changes_data:
+        submitted_token = request.headers.get("X-CSRF-Token", "")
+        expected_token = session.get("csrf_token", "")
+
+        if not expected_token or not secrets.compare_digest(
+            submitted_token.encode("utf-8"),
+            expected_token.encode("utf-8"),
+        ):
+            return jsonify({
+                "error": "Invalid security token. Refresh and try again."
+            }), 403
+
+    return None
+
 @app.after_request
 def prevent_stale_files(response):
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not session.get("csrf_token"):
+        session["csrf_token"] = secrets.token_urlsafe(32)
+
+    error = None
+    response_status = 200
+
+    if request.method == "POST":
+        submitted_token = request.form.get("csrf_token", "")
+        expected_token = session["csrf_token"]
+
+        token_valid = secrets.compare_digest(
+            submitted_token.encode("utf-8"),
+            expected_token.encode("utf-8"),
+        )
+
+        if not token_valid:
+            error = "Form expired or invalid. Please try again."
+            response_status = 400
+            session["csrf_token"] = secrets.token_urlsafe(32)
+
+        else:
+            username = request.form.get("username", "").strip()
+            password = request.form.get("password", "")
+
+            password_valid = check_password_hash(
+                app.config["LOGIN_PASSWORD_HASH"],
+                password,
+            )
+
+            username_valid = (
+                username == app.config["LOGIN_USERNAME"]
+            )
+
+            if username_valid and password_valid:
+                session.clear()
+                session.permanent = True
+                session["authenticated"] = True
+                session["csrf_token"] = secrets.token_urlsafe(32)
+
+                return redirect(url_for("home"))
+
+            error = "Invalid username or password."
+            response_status = 401
+
+    return render_template(
+        "login.html",
+        error=error,
+        csrf_token=session["csrf_token"],
+    ), response_status
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    submitted_token = request.form.get("csrf_token", "")
+    expected_token = session.get("csrf_token", "")
+
+    if not expected_token or not secrets.compare_digest(
+        submitted_token.encode("utf-8"),
+        expected_token.encode("utf-8"),
+    ):
+        return jsonify({"error": "Invalid security token"}), 403
+
+    session.clear()
+
+    return redirect(url_for("login"))
+
+@app.route("/api/csrf", methods=["GET"])
+def get_csrf_token():
+    return jsonify({"csrf_token": session["csrf_token"]})
+
 
 
 @app.route("/api/tasks/ensure", methods=["POST"])

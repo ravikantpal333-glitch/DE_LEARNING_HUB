@@ -11,6 +11,30 @@
 </head>
 
 <body>
+    <form id="logout-form" class="account-bar" action="/logout" method="post">
+
+        <div class="account-profile">
+            <span class="account-avatar" aria-hidden="true">J</span>
+
+            <div class="account-details">
+                <strong>John</strong>
+                <span>Private account</span>
+            </div>
+        </div>
+
+        <input type="hidden" id="logout-token" name="csrf_token">
+
+        <button id="logout-button" type="submit" disabled>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 5H5v14h4" />
+                <path d="M9 12h12m-4-4 4 4-4 4" />
+            </svg>
+            <span>Logout</span>
+        </button>
+
+        <span id="logout-message" role="status"></span>
+    </form>
     <header><strong><span class="mark">RP</span> Learning Hub</strong><small>Local workspace · Sample data</small>
     </header>
     <div class="layout">
