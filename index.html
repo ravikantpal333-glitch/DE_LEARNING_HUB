@@ -38,10 +38,13 @@
     <header><strong><span class="mark">RP</span> Learning Hub</strong><small>Local workspace · Sample data</small>
     </header>
     <div class="layout">
-        <nav aria-label="Workspace"><a href="#overview">Overview</a><a href="#planner">Study planner</a><a
-                href="#analytics">Performance</a><a href="#roadmap">Learning material</a><a href="#games">Skill
+        <nav aria-label="Workspace"><a href="#overview">Overview</a>
+            <a href="#planner">Study planner</a>
+            <a href="#study-details">Study Details</a>
+            <a href="#analytics">Performance</a><a href="#roadmap">Learning material</a><a href="#games">Skill
                 games</a><a href="#focus">Focus guard</a><a href="#news">AI intelligence</a><a href="#jobs">Career
-                tracker</a><a href="#portfolio">Portfolio demo</a></nav>
+                tracker</a><a href="#portfolio">Portfolio demo</a>
+        </nav>
         <main>
             <div id="overview">
                 <h1>Learning workspace</h1>
@@ -58,6 +61,110 @@
                 <p id="summary" aria-live="polite"></p>
                 <div id="tasks"></div><small id="storage"></small>
             </section>
+            <section id="study-details" hidden aria-labelledby="study-details-title">
+
+                <div class="study-details-header">
+                    <div>
+                        <h2 id="study-details-title">Study Details</h2>
+                        <p>A clear plan for your two-hour study session.</p>
+                    </div>
+
+                    <div class="study-details-controls">
+                        <label for="study-date">Study date</label>
+                        <input type="date" id="study-date">
+
+                        <a href="#planner" class="study-planner-link">
+                            Open Study Planner
+                        </a>
+                    </div>
+                </div>
+
+                <p id="study-details-message" role="status">
+                    Design preview · Sample study instructions
+                </p>
+
+                <div class="study-plan-summary">
+                    <strong>Python functions + SQL aggregation</strong>
+                    <span>5 activities</span>
+                    <span>120 planned minutes</span>
+                </div>
+
+                <div id="study-detail-cards">
+
+                    <article class="study-card">
+                        <h3>English practice</h3>
+                        <div class="study-card-content">
+                            <h4>Explain your project</h4>
+                            <p>Record a two-minute introduction. Replay it and
+                                improve three sentences.</p>
+                        </div>
+                        <span class="study-duration">20 min</span>
+                    </article>
+
+                    <article class="study-card">
+                        <h3>Technical concept</h3>
+
+                        <div class="study-card-content">
+                            <h4>Functions and return values</h4>
+
+                            <p>Understand parameters, return values and
+                                reusable code.</p>
+
+                            <a class="study-resource"
+                                href="https://docs.python.org/3/tutorial/controlflow.html#defining-functions"
+                                target="_blank" rel="noopener noreferrer">
+                                Python functions ↗
+                            </a>
+                        </div>
+
+                        <span class="study-duration">25 min</span>
+                    </article>
+
+                    <article class="study-card">
+                        <h3>Hands-on coding</h3>
+
+                        <div class="study-card-content">
+                            <h4>Python + SQL practice</h4>
+
+                            <p>Write a completion-percentage function.
+                                Use GROUP BY to count tasks by status.</p>
+
+                            <a class="study-resource" href="https://dev.mysql.com/doc/refman/8.0/en/counting-rows.html"
+                                target="_blank" rel="noopener noreferrer">
+                                SQL COUNT and GROUP BY ↗
+                            </a>
+                        </div>
+
+                        <span class="study-duration">45 min</span>
+                    </article>
+
+                    <article class="study-card">
+                        <h3>Mini-project</h3>
+                        <div class="study-card-content">
+                            <h4>Daily progress summary</h4>
+                            <p>Combine your function and query into a
+                                simple progress report.</p>
+                        </div>
+                        <span class="study-duration">20 min</span>
+                    </article>
+
+                    <article class="study-card">
+                        <h3>Revision</h3>
+                        <div class="study-card-content">
+                            <h4>Recall and reflect</h4>
+                            <p>Explain return versus print. Write three
+                                takeaways and one question.</p>
+                        </div>
+                        <span class="study-duration">10 min</span>
+                    </article>
+
+                </div>
+
+                <p class="study-rest-note">Sunday is a rest day.</p>
+            </section>
+
+
+
             <section id="analytics">
                 <h2>Weekly performance</h2>
                 <p id="week">Weekly Progress</p>

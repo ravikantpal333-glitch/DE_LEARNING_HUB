@@ -479,3 +479,68 @@ async function apiFetch(url, options = {}) {
 
   return response;
 }
+
+// This date has a sample plan for testing the interface.
+const studyPreviewDate = "2026-12-03";
+
+const studyDateInput = document.getElementById("study-date");
+const studyCards = document.getElementById("study-detail-cards");
+const studyMessage = document.getElementById("study-details-message");
+const studyPlanSummary = document.querySelector(
+  "#study-details .study-plan-summary"
+);
+
+function renderStudyDetails() {
+  const chosenDate = studyDateInput.value;
+
+  // Hide the previous plan before checking the selected date.
+  studyCards.hidden = true;
+  studyPlanSummary.hidden = true;
+
+  if (!chosenDate) {
+    studyMessage.textContent = "Select a study date.";
+    return;
+  }
+
+  const weekday = new Date(chosenDate + "T12:00:00").getDay();
+
+  if (weekday === 0) {
+    studyMessage.textContent = "Sunday rest · No study tasks planned.";
+    return;
+  }
+
+  if (chosenDate !== studyPreviewDate) {
+    studyMessage.textContent = "No study plan added for this date yet.";
+    return;
+  }
+
+  studyMessage.textContent =
+    "Sample plan · 03 December 2026 · Not yet stored in the database.";
+
+  studyCards.hidden = false;
+  studyPlanSummary.hidden = false;
+}
+
+// Start with today's date in India.
+studyDateInput.value = new Date(
+  Date.now() + 330 * 60 * 1000
+).toISOString().slice(0, 10);
+
+studyDateInput.addEventListener("change", renderStudyDetails);
+
+renderStudyDetails();
+
+document.querySelector(
+  "#study-details .study-planner-link"
+).addEventListener("click", function (event) {
+  if (saving || !studyDateInput.value) {
+    event.preventDefault();
+    studyMessage.textContent =
+      "Select a date and wait for any task save to finish.";
+    return;
+  }
+
+  const plannerDate = document.getElementById("day");
+  plannerDate.value = studyDateInput.value;
+  plannerDate.dispatchEvent(new Event("change"));
+});

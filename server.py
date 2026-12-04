@@ -8,6 +8,15 @@ import os
 import certifi
 from flask import Flask, jsonify, request, send_from_directory, render_template
 import mysql.connector
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv(
+    Path(__file__).resolve().parent / ".env",
+    override=False,
+    interpolate=False,
+)
+
 
 app = Flask(__name__)
 
