@@ -580,3 +580,73 @@ main>[hidden] {
     outline: 3px solid #33816c;
     outline-offset: 3px;
 }
+
+/* Study Details Card Layout */
+
+.study-card {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 24px;
+    padding: 24px;
+}
+
+.study-task-name {
+    margin: 0;
+    font-size: 18px;
+}
+
+.study-card-content {
+    min-width: 0;
+}
+
+.study-card-content h4 {
+    margin: 0 0 8px;
+    font-size: 17px;
+}
+
+.study-card-content p {
+    margin: 0 0 10px;
+    line-height: 1.6;
+}
+
+.study-duration {
+    width: fit-content;
+    justify-self: end;
+    align-self: start;
+    white-space: nowrap;
+}
+
+.study-resource-link {
+    display: inline-block;
+    padding: 10px 14px;
+    border: 1px solid #327d69;
+    border-radius: 7px;
+    text-decoration: none;
+    color: #164e43;
+}
+
+/* Mobile Responsive Layout */
+
+@media (max-width: 600px) {
+    .study-card {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 12px;
+        padding: 15px;
+    }
+
+    .study-task-name {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .study-duration {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .study-card-content {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+}

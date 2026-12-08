@@ -20,8 +20,7 @@ load_dotenv(
 
 app = Flask(__name__)
 
-app.config.update(
-    SECRET_KEY=os.environ["FLASK_SECRET_KEY"],
+app.config.update(SECRET_KEY=os.environ["FLASK_SECRET_KEY"],
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=(
@@ -397,6 +396,80 @@ def update_task(task_id):
         "connection_timeout": 10
     }    
     #app.run(host="127.0.0.1", port=5000)
+
+
+@app.route("/api/study-details", methods=["GET"])
+def get_study_details():
+    from datetime import datetime
+
+    date_text = request.args.get("date", "")
+
+    try:
+        selected_date = datetime.strptime(
+            date_text, "%Y-%m-%d"
+        ).date()
+    except ValueError:
+        return jsonify({"error": "Invalid date"}), 400
+
+    if selected_date.weekday() == 6:
+        return jsonify({
+            "study_date": date_text,
+            "is_rest_day": True,
+            "activities": []
+        })
+
+    task_minutes = {
+        "English practice": 20,
+        "Technical concept": 25,
+        "Hands-on coding": 45,
+        "Mini-project": 20,
+        "Revision": 10
+    }
+
+    conn = None
+    cursor = None
+
+    try:
+        conn = mysql.connector.connect(**app.config["MYSQL"])
+        cursor = conn.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT task_name, topic, instructions,
+                   resource_title, resource_url
+            FROM study_details
+            WHERE study_date = %s
+            ORDER BY id
+        """, (date_text,))
+
+        activities = cursor.fetchall()
+
+        for activity in activities:
+            activity["planned_minutes"] = task_minutes.get(
+                activity["task_name"], 0
+            )
+
+        return jsonify({
+            "study_date": date_text,
+            "is_rest_day": False,
+            "activities": activities
+        })
+
+    except Exception:
+        app.logger.exception("Study details API failed")
+        return jsonify({
+            "error": "Unable to load study details."
+        }), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if conn is not None:
+            conn.close()
+
+
+
+
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000, debug=False)

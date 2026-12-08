@@ -481,7 +481,7 @@ async function apiFetch(url, options = {}) {
 }
 
 // This date has a sample plan for testing the interface.
-const studyPreviewDate = "2026-12-03";
+
 
 const studyDateInput = document.getElementById("study-date");
 const studyCards = document.getElementById("study-detail-cards");
@@ -490,57 +490,106 @@ const studyPlanSummary = document.querySelector(
   "#study-details .study-plan-summary"
 );
 
-function renderStudyDetails() {
-  const chosenDate = studyDateInput.value;
 
-  // Hide the previous plan before checking the selected date.
+async function renderStudyDetails() {
+  const selectedDate = studyDateInput.value;
+
   studyCards.hidden = true;
   studyPlanSummary.hidden = true;
+  studyMessage.hidden = false;
+  studyMessage.textContent = "Loading study details...";
 
-  if (!chosenDate) {
-    studyMessage.textContent = "Select a study date.";
+  if (!selectedDate) {
+    studyMessage.textContent = "Please select a date.";
     return;
   }
 
-  const weekday = new Date(chosenDate + "T12:00:00").getDay();
+  try {
+    const response = await fetch(
+      `/api/study-details?date=${selectedDate}`
+    );
 
-  if (weekday === 0) {
-    studyMessage.textContent = "Sunday rest · No study tasks planned.";
-    return;
-  }
+    if (!response.ok) {
+      throw new Error("API request failed");
+    }
 
-  if (chosenDate !== studyPreviewDate) {
-    studyMessage.textContent = "No study plan added for this date yet.";
-    return;
-  }
+    const data = await response.json();
 
-  studyMessage.textContent =
-    "Sample plan · 03 December 2026 · Not yet stored in the database.";
+    if (studyDateInput.value !== selectedDate) return;
 
-  studyCards.hidden = false;
-  studyPlanSummary.hidden = false;
-}
+    if (data.is_rest_day) {
+      studyMessage.textContent = "Sunday - Rest Day";
+      return;
+    }
 
-// Start with today's date in India.
-studyDateInput.value = new Date(
-  Date.now() + 330 * 60 * 1000
-).toISOString().slice(0, 10);
+    if (!data.activities.length) {
+      studyMessage.textContent =
+        "Study plan not available for this date.";
+      return;
+    }
 
-studyDateInput.addEventListener("change", renderStudyDetails);
+    studyCards.replaceChildren();
 
-renderStudyDetails();
+    for (const activity of data.activities) {
+      const card = document.createElement("div");
+      card.className = "study-card";
 
-document.querySelector(
-  "#study-details .study-planner-link"
-).addEventListener("click", function (event) {
-  if (saving || !studyDateInput.value) {
-    event.preventDefault();
+      const content = document.createElement("div");
+      content.className = "study-card-content";
+
+      const task = document.createElement("h3");
+      task.textContent = activity.task_name;
+
+      const topic = document.createElement("h4");
+      topic.textContent = activity.topic;
+
+      const instructions = document.createElement("p");
+      instructions.textContent = activity.instructions;
+
+      const duration = document.createElement("span");
+      duration.className = "study-duration";
+      duration.textContent =
+        `${activity.planned_minutes} min`;
+
+      task.className = "study-task-name";
+      content.append(topic, instructions);
+
+      if (/^https?:\/\//i.test(activity.resource_url || "")) {
+        const link = document.createElement("a");
+        link.href = activity.resource_url;
+        link.className = "study-resource-link";
+        link.textContent =
+          activity.resource_title || "Learning resource";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        content.appendChild(link);
+      }
+
+      card.append(task, content, duration);
+      studyCards.appendChild(card);
+    }
+
+    const totalMinutes = data.activities.reduce(
+      (total, activity) =>
+        total + activity.planned_minutes, 0
+    );
+
+    studyPlanSummary.textContent =
+      `${data.activities.length} activities | ` +
+      `${totalMinutes} planned minutes`;
+
+    studyMessage.hidden = true;
+    studyCards.hidden = false;
+    studyPlanSummary.hidden = false;
+
+  } catch (error) {
+    if (studyDateInput.value !== selectedDate) return;
+
+    console.error(error);
     studyMessage.textContent =
-      "Select a date and wait for any task save to finish.";
-    return;
+      "Unable to load study details.";
   }
-
-  const plannerDate = document.getElementById("day");
-  plannerDate.value = studyDateInput.value;
-  plannerDate.dispatchEvent(new Event("change"));
+}
+studyDateInput.addEventListener("change", () => {
+  renderStudyDetails();
 });
