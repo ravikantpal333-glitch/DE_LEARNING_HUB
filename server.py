@@ -20,7 +20,8 @@ load_dotenv(
 
 app = Flask(__name__)
 
-app.config.update(SECRET_KEY=os.environ["FLASK_SECRET_KEY"],
+app.config.update(
+    SECRET_KEY=os.environ["FLASK_SECRET_KEY"],
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=(
