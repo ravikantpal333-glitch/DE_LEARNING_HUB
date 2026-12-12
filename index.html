@@ -39,23 +39,65 @@
     </header>
     <div class="layout">
         <nav aria-label="Workspace"><a href="#overview">Overview</a>
-            <a href="#planner">Study planner</a>
+            <!--<a href="#planner">Study planner</a>
             <a href="#study-details">Study Details</a>
-            <a href="#analytics">Performance</a><a href="#roadmap">Learning material</a><a href="#games">Skill
-                games</a><a href="#focus">Focus guard</a><a href="#news">AI intelligence</a><a href="#jobs">Career
-                tracker</a><a href="#portfolio">Portfolio demo</a>
+            <a href="#analytics">Performance</a>-->
+            <a href="#roadmap">Learning material</a>
+            <a href="#games">Skill games</a>
+            <a href="#focus">Focus guard</a>
+            <a href="#news">AI intelligence</a>
+            <a href="#jobs">Career tracker</a>
+            <a href="#portfolio">Portfolio demo</a>
         </nav>
         <main>
-            <div id="overview">
-                <h1>Learning workspace</h1>
-                <div class="hero">
-                    <div><small>MONTH 01 / 06</small>
 
-                        <p>Build a sales pipeline from raw rows to a weekly report.</p><a href="#roadmap">View learning
-                            roadmap →</a>
-                    </div>
+            <div id="overview">
+                <div class="hero">
+
                 </div>
+
+                <!-- My Workspace / Personal Library -->
+                <section id="resource-explorer" class="resource-explorer">
+
+                    <div class="resource-header">
+                        <div>
+                            <h2>My Workspace</h2>
+                            <p>Your work, organized in one place.</p>
+                        </div>
+                        <span class="library-badge">Personal Library</span>
+                    </div>
+
+                    <div class="resource-toolbar">
+                        <input type="search" id="resourceSearch" placeholder="Search folders...">
+                    </div>
+
+                    <div id="folderView">
+                        <div class="resource-section-heading">
+                            <h3>All Folders</h3>
+                            <span>50+ Collections</span>
+                        </div>
+
+                        <div id="folderGrid" class="folder-grid"></div>
+                    </div>
+
+                    <div id="folderContents" hidden>
+
+                        <div class="folder-inner-header">
+                            <button id="backToFolders" type="button">
+                                ← Back to All Folders
+                            </button>
+
+                            <h3 id="currentFolderName"></h3>
+                            <p id="currentFolderDescription"></p>
+                        </div>
+
+                        <div id="fileList" class="file-list"></div>
+
+                    </div>
+
+                </section>
             </div>
+
             <section id="planner">
                 <h2>Daily study planner</h2><label>Study date <input type="date" id="day"></label>
                 <p id="summary" aria-live="polite"></p>

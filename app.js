@@ -593,3 +593,267 @@ async function renderStudyDetails() {
 studyDateInput.addEventListener("change", () => {
   renderStudyDetails();
 });
+
+
+/* =====================================
+   MY WORKSPACE - FOLDER NAVIGATION
+===================================== */
+
+const workspaceFolders = [
+  {
+    id: "sheets",
+    name: "Google Sheets",
+    icon: "▦",
+    description: "Google Sheets resources and projects.",
+    files: [
+      { name: "Purchase Orders", type: "Google Sheet", icon: "📊", url: "https://docs.google.com/spreadsheets/d/13s8NTK3aUSDTdL-Jn1vFDyTb2D16Tg52keC0vmTLY7U/edit?gid=0#gid=0" },
+      { name: "MIS Reports", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+      { name: "Sales FMS", type: "Google Sheet", icon: "📊", url: "" },
+    ]
+  },
+  {
+    id: "powerbi",
+    name: "Power BI",
+    icon: "📈",
+    description: "Power BI dashboards and reports.",
+    files: [
+      { name: "Sales Dashboard", type: "Power BI", icon: "📈", url: "" },
+      { name: "Business Reports", type: "Power BI", icon: "📈", url: "" }
+    ]
+  },
+  {
+    id: "automation",
+    name: "Automation",
+    icon: "⚙",
+    description: "Automation scripts and workflows.",
+    files: [
+      { name: "Email Automation", type: "Script", icon: "📄", url: "" },
+      { name: "BG Automation", type: "Script", icon: "📄", url: "" },
+      { name: "Material Dispatch", type: "Script", icon: "📄", url: "" },
+      { name: "Inventory Automation", type: "Script", icon: "📄", url: "" },
+      { name: "POD Reminder", type: "Script", icon: "📄", url: "" }
+    ]
+  },
+  {
+    id: "projects",
+    name: "Data Projects",
+    icon: "▤",
+    description: "Your data engineering projects.",
+    files: [
+      { name: "Python Projects", type: "Project", icon: "🐍", url: "" },
+      { name: "SQL Projects", type: "Project", icon: "🗄️", url: "" },
+      { name: "Cloud Projects", type: "Project", icon: "🗄️", url: "" },
+      { name: "Database Projects", type: "Project", icon: "🗄️", url: "" },
+      { name: "Backend Development", type: "Project", icon: "🗄️", url: "" }
+    ]
+  },
+  {
+    id: "reports",
+    name: "Reports",
+    icon: "▤",
+    description: "Saved reports and documentation.",
+    files: [
+      { name: "Weekly MIS Report", type: "PDF", icon: "📕", url: "" },
+      { name: "Monthly MIS Report", type: "PDF", icon: "📕", url: "" },
+      { name: "Audit Report", type: "PDF", icon: "📕", url: "" },
+      { name: "Site Report", type: "PDF", icon: "📕", url: "" },
+      { name: "CA Certificate", type: "PDF", icon: "📕", url: "" },
+      { name: "BG Report", type: "PDF", icon: "📕", url: "" },
+      { name: "Other Company Certificates", type: "PDF", icon: "📕", url: "" },
+      { name: "Performance Report", type: "PDF", icon: "📕", url: "" }
+    ]
+  },
+  {
+    id: "others",
+    name: "Others",
+    icon: "▱",
+    description: "Other learning resources.",
+    files: [
+      { name: "Learning Hub", type: "Document", icon: "📝", url: "" },
+      { name: "Issue Query", type: "Document", icon: "📝", url: "" },
+      { name: "Help Ticket", type: "Links", icon: "🔗", url: "" }
+    ]
+  }
+];
+
+const folderGrid = document.getElementById("folderGrid");
+const folderView = document.getElementById("folderView");
+const folderContents = document.getElementById("folderContents");
+const fileList = document.getElementById("fileList");
+const searchInput = document.getElementById("resourceSearch");
+
+let activeFolder = null;
+
+
+// Render All Folders
+function renderFolders() {
+
+  const search = searchInput.value.toLowerCase();
+
+  const filteredFolders = workspaceFolders.filter(folder =>
+    folder.name.toLowerCase().includes(search)
+  );
+
+  folderGrid.innerHTML = "";
+
+  if (!filteredFolders.length) {
+    folderGrid.innerHTML =
+      '<p class="empty-message">No folders found.</p>';
+    return;
+  }
+
+  filteredFolders.forEach(folder => {
+
+    const card = document.createElement("button");
+
+    card.type = "button";
+    card.className = "folder-card";
+
+    card.innerHTML = `
+            <span class="folder-icon">${folder.icon}</span>
+            <h4>${folder.name}</h4>
+            <p>${folder.files.length} files</p>
+        `;
+
+    card.addEventListener("click", () => {
+      openFolder(folder.id);
+    });
+
+    folderGrid.appendChild(card);
+  });
+}
+
+
+// Open Selected Folder
+function openFolder(folderId) {
+
+  activeFolder = workspaceFolders.find(
+    folder => folder.id === folderId
+  );
+
+  if (!activeFolder) return;
+
+  folderView.hidden = true;
+  folderContents.hidden = false;
+
+  document.getElementById("currentFolderName").textContent =
+    activeFolder.name;
+
+  document.getElementById("currentFolderDescription").textContent =
+    activeFolder.description;
+
+  searchInput.placeholder = "Search files...";
+
+  searchInput.value = "";
+
+  renderFiles();
+}
+
+
+// Render Files Inside Folder
+function renderFiles() {
+
+  const search = searchInput.value.toLowerCase();
+
+  const filteredFiles = activeFolder.files.filter(file =>
+    file.name.toLowerCase().includes(search)
+  );
+
+  fileList.innerHTML = "";
+
+  if (!filteredFiles.length) {
+    fileList.innerHTML =
+      '<p class="empty-message">No files found.</p>';
+    return;
+  }
+
+  filteredFiles.forEach(file => {
+
+    const item = document.createElement(
+      file.url ? "a" : "div"
+    );
+
+    item.className = "resource-file";
+
+    if (file.url) {
+      item.href = file.url;
+      item.target = "_blank";
+      item.rel = "noopener noreferrer";
+    }
+
+    const icon = document.createElement("span");
+    icon.className = "file-icon";
+    icon.textContent = file.icon;
+
+    const info = document.createElement("div");
+    info.className = "file-info";
+
+    const name = document.createElement("h4");
+    name.textContent = file.name;
+
+    const type = document.createElement("p");
+    type.textContent = file.type;
+
+    info.append(name, type);
+    item.append(icon, info);
+
+    fileList.appendChild(item);
+  });
+}
+
+
+// Back to All Folders
+document.getElementById("backToFolders")
+  .addEventListener("click", () => {
+
+    activeFolder = null;
+
+    folderContents.hidden = true;
+    folderView.hidden = false;
+
+    searchInput.placeholder = "⌕  Search folders...";
+    searchInput.value = "";
+
+    renderFolders();
+  });
+
+
+// Search Folders and Files
+searchInput.addEventListener("input", () => {
+
+  if (activeFolder) {
+    renderFiles();
+  } else {
+    renderFolders();
+  }
+
+});
+
+
+// Initial Load
+if (folderGrid && folderView && folderContents && fileList && searchInput) {
+  renderFolders();
+}

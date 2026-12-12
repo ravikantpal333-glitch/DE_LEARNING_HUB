@@ -80,12 +80,12 @@ h2 {
     margin: 0 0 10px
 }
 
-.hero {
+/*.hero {
     background: repeating-linear-gradient(125deg, transparent 0 26px, #ffffff0b 27px 28px), #16473f;
     color: white;
     border-radius: 15px;
     padding: 27px
-}
+}*/
 
 .hero h2 {
     font-size: clamp(28px, 4vw, 44px);
@@ -648,5 +648,240 @@ main>[hidden] {
     .study-card-content {
         grid-column: 1 / -1;
         grid-row: 2;
+    }
+}
+
+
+
+/* =====================================
+   MY WORKSPACE - RESOURCE EXPLORER
+===================================== */
+
+.resource-explorer {
+    width: 100%;
+    padding: 20px;
+    border: 1px solid #e5e5e5;
+    border-radius: 22px;
+    background: #fff;
+    box-sizing: border-box;
+    color: #171717;
+}
+
+.resource-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.resource-header h2 {
+    margin: 0;
+    font-size: 23px;
+    font-weight: 650;
+}
+
+.resource-header p {
+    margin: 7px 0 0;
+    color: #777;
+    font-size: 14px;
+}
+
+.library-badge {
+    background: #e4f7eb;
+    color: #16834c;
+    padding: 5px 12px;
+    border-radius: 20px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.resource-toolbar {
+    display: flex;
+    align-items: center;
+    margin: 22px 0 25px;
+    gap: 12px;
+}
+
+.resource-toolbar input {
+    flex: 1;
+    width: 100%;
+    border: none;
+    outline: none;
+    font-size: 16px;
+    padding: 10px;
+    background: transparent;
+}
+
+.resource-filter {
+    font-size: 24px;
+    cursor: pointer;
+    padding: 5px;
+}
+
+.resource-section-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+}
+
+.resource-section-heading h3 {
+    margin: 0;
+    font-size: 19px;
+}
+
+.resource-section-heading span {
+    color: #777;
+    font-size: 14px;
+}
+
+/* Folder Grid */
+
+.folder-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.folder-card {
+    border: 1px solid #dedede;
+    border-radius: 16px;
+    padding: 15px 11px;
+    background: #fff;
+    text-align: left;
+    cursor: pointer;
+    transition: 0.2s ease;
+    min-width: 0;
+    color: inherit;
+}
+
+.folder-card:hover {
+    border-color: #8ac9a2;
+    background: #f8fcf9;
+    transform: translateY(-2px);
+}
+
+.folder-icon {
+    font-size: 27px;
+    display: block;
+    margin-bottom: 14px;
+}
+
+.folder-card h4 {
+    font-size: 18px;
+    margin: 0 0 14px;
+    font-weight: 600;
+}
+
+.folder-card p {
+    margin: 0;
+    font-size: 14px;
+    color: #777;
+}
+
+/* Inner Folder */
+
+.folder-inner-header {
+    margin: 15px 0 20px;
+}
+
+.back-button {
+    border: none;
+    background: #f2f2f2;
+    padding: 9px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.folder-inner-header h3 {
+    margin: 20px 0 5px;
+    font-size: 21px;
+}
+
+.folder-inner-header p {
+    color: #777;
+    margin: 0;
+    font-size: 14px;
+}
+
+/* Files List */
+
+.file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.resource-file {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid #e5e5e5;
+    border-radius: 12px;
+    text-decoration: none;
+    color: inherit;
+    background: #fff;
+}
+
+.resource-file:hover {
+    background: #f8fcf9;
+    border-color: #a5d5b5;
+}
+
+.file-icon {
+    font-size: 23px;
+}
+
+.file-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.file-info h4 {
+    margin: 0 0 5px;
+    font-size: 15px;
+}
+
+.file-info p {
+    margin: 0;
+    font-size: 12px;
+    color: #888;
+}
+
+.empty-message {
+    color: #888;
+    text-align: center;
+    padding: 30px 10px;
+}
+
+/* Responsive */
+
+@media (max-width: 700px) {
+    .folder-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .resource-explorer {
+        padding: 15px;
+    }
+
+    .folder-card h4 {
+        font-size: 15px;
+    }
+}
+
+@media (max-width: 420px) {
+    .folder-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .resource-header h2 {
+        font-size: 20px;
+    }
+
+    .library-badge {
+        font-size: 11px;
     }
 }
