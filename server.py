@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+import json
 #from getpass import getpass
 import secrets
 from flask import session
@@ -31,6 +32,8 @@ app.config.update(
 
 app.config["LOGIN_USERNAME"] = os.environ["LOGIN_USERNAME"]
 app.config["LOGIN_PASSWORD_HASH"] = os.environ["LOGIN_PASSWORD_HASH"]
+app.config["PUBLIC_USERNAME"] = os.environ.get("PUBLIC_USERNAME", "public")
+app.config["PUBLIC_PASSWORD_HASH"] = os.environ.get("PUBLIC_PASSWORD_HASH")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=10)
 
 
@@ -71,6 +74,32 @@ if DB_TARGET == "tidb":
 # Five minutes, expressed in seconds.
 LOCK_SECONDS = 300
 
+PUBLIC_TAB_IDS = {
+    "overview",
+    "planner",
+    "study-details",
+    "analytics",
+    "roadmap",
+    "games",
+    "focus",
+    "news",
+    "jobs",
+    "portfolio",
+}
+PUBLIC_DATA_IDS = {"resource-explorer"}
+DEFAULT_PUBLIC_VISIBILITY = {
+    "tabs": [
+        "overview",
+        "roadmap",
+        "games",
+        "focus",
+        "news",
+        "jobs",
+        "portfolio",
+    ],
+    "data": ["resource-explorer"],
+}
+
 
 def database_now(cursor):
     cursor.execute("SELECT UTC_TIMESTAMP(6) AS now")
@@ -106,6 +135,58 @@ def task_payload(task, now):
     return result
 
 
+def load_public_visibility(cursor):
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS dashboard_settings (
+            setting_key VARCHAR(64) PRIMARY KEY,
+            setting_value TEXT NOT NULL
+        )
+    """)
+    cursor.execute(
+        "SELECT setting_value FROM dashboard_settings "
+        "WHERE setting_key = %s",
+        ("public_visibility",),
+    )
+    setting = cursor.fetchone()
+    if setting is None:
+        return DEFAULT_PUBLIC_VISIBILITY
+
+    try:
+        visibility = json.loads(setting["setting_value"])
+    except (TypeError, KeyError, json.JSONDecodeError) as error:
+        raise ValueError("Saved public visibility settings are invalid") from error
+
+    if (
+        not isinstance(visibility, dict)
+        or not isinstance(visibility.get("tabs"), list)
+        or not isinstance(visibility.get("data"), list)
+        or not visibility["tabs"]
+        or any(
+            not isinstance(item, str) or item not in PUBLIC_TAB_IDS
+            for item in visibility["tabs"]
+        )
+        or any(
+            not isinstance(item, str) or item not in PUBLIC_DATA_IDS
+            for item in visibility["data"]
+        )
+    ):
+        raise ValueError("Saved public visibility settings are invalid")
+
+    return visibility
+
+
+def public_tab_visible(*tab_ids):
+    if session.get("role") != "public":
+        return True
+
+    with mysql.connector.connect(**app.config["MYSQL"]) as connection:
+        with connection.cursor(dictionary=True) as cursor:
+            visibility = load_public_visibility(cursor)
+        connection.commit()
+
+    return any(tab_id in visibility["tabs"] for tab_id in tab_ids)
+
+
 
         
 DAILY_PLAN = [
@@ -132,6 +213,11 @@ def require_login():
 
     is_api = request.path.startswith("/api/")
     changes_data = request.method not in ("GET", "HEAD", "OPTIONS")
+
+    if is_api and changes_data and session.get("role") == "public":
+        return jsonify({
+            "error": "Read-only public account cannot change data."
+        }), 403
 
     if is_api and changes_data:
         submitted_token = request.headers.get("X-CSRF-Token", "")
@@ -180,19 +266,35 @@ def login():
             username = request.form.get("username", "").strip()
             password = request.form.get("password", "")
 
-            password_valid = check_password_hash(
-                app.config["LOGIN_PASSWORD_HASH"],
-                password,
-            )
-
-            username_valid = (
+            account = None
+            if (
                 username == app.config["LOGIN_USERNAME"]
-            )
+                and check_password_hash(app.config["LOGIN_PASSWORD_HASH"], password)
+            ):
+                account = (
+                    "private",
+                    app.config["LOGIN_USERNAME"],
+                    app.config["LOGIN_USERNAME"],
+                )
+            elif (
+                app.config["PUBLIC_PASSWORD_HASH"]
+                and username == app.config["PUBLIC_USERNAME"]
+                and check_password_hash(app.config["PUBLIC_PASSWORD_HASH"], password)
+            ):
+                account = (
+                    "public",
+                    app.config["PUBLIC_USERNAME"],
+                    app.config["PUBLIC_USERNAME"],
+                )
 
-            if username_valid and password_valid:
+            if account:
+                role, account_username, display_name = account
                 session.clear()
                 session.permanent = True
                 session["authenticated"] = True
+                session["role"] = role
+                session["username"] = account_username
+                session["display_name"] = display_name
                 session["csrf_token"] = secrets.token_urlsafe(32)
 
                 return redirect(url_for("home"))
@@ -225,6 +327,70 @@ def logout():
 @app.route("/api/csrf", methods=["GET"])
 def get_csrf_token():
     return jsonify({"csrf_token": session["csrf_token"]})
+
+
+@app.route("/api/session", methods=["GET"])
+def get_session():
+    return jsonify({
+        "authenticated": True,
+        "role": session["role"],
+        "username": session["username"],
+        "display_name": session["display_name"],
+    })
+
+
+@app.route("/api/public-visibility", methods=["GET", "PUT"])
+def public_visibility():
+    if request.method == "PUT" and session.get("role") != "private":
+        return jsonify({"error": "Only the private account can change settings."}), 403
+
+    if request.method == "PUT":
+        visibility = request.get_json(silent=True)
+        if (
+            not isinstance(visibility, dict)
+            or not isinstance(visibility.get("tabs"), list)
+            or not isinstance(visibility.get("data"), list)
+            or not visibility["tabs"]
+            or any(
+                not isinstance(item, str) or item not in PUBLIC_TAB_IDS
+                for item in visibility["tabs"]
+            )
+            or any(
+                not isinstance(item, str) or item not in PUBLIC_DATA_IDS
+                for item in visibility["data"]
+            )
+        ):
+            return jsonify({"error": "Invalid public visibility settings."}), 400
+
+    try:
+        with mysql.connector.connect(**app.config["MYSQL"]) as connection:
+            with connection.cursor(dictionary=True) as cursor:
+                if request.method == "PUT":
+                    cursor.execute("""
+                        CREATE TABLE IF NOT EXISTS dashboard_settings (
+                            setting_key VARCHAR(64) PRIMARY KEY,
+                            setting_value TEXT NOT NULL
+                        )
+                    """)
+                    cursor.execute("""
+                        INSERT INTO dashboard_settings
+                            (setting_key, setting_value)
+                        VALUES (%s, %s)
+                        ON DUPLICATE KEY UPDATE
+                            setting_value = VALUES(setting_value)
+                    """, ("public_visibility", json.dumps(visibility)))
+                else:
+                    visibility = load_public_visibility(cursor)
+            connection.commit()
+
+        return jsonify({"visibility": visibility})
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 500
+    except mysql.connector.Error as error:
+        app.logger.exception("Public visibility settings database error")
+        return jsonify({
+            "error": "Unable to load or save public visibility settings."
+        }), 500
 
 
 
@@ -279,6 +445,9 @@ def dashboard_files():
 @app.route("/api/tasks")
 def get_tasks():
     try:
+        if not public_tab_visible("planner", "analytics"):
+            return jsonify({"error": "Task data is hidden for the public account."}), 403
+
         with mysql.connector.connect(**app.config["MYSQL"]) as connection:
             with connection.cursor(dictionary=True) as cursor:
                 cursor.execute("""
@@ -299,8 +468,8 @@ def get_tasks():
 
         return jsonify(results)
 
-    except mysql.connector.Error as error:
-        print(f"MySQL error: {error}")
+    except (mysql.connector.Error, ValueError):
+        app.logger.exception("Unable to load task data")
         return jsonify({"error": "Unable to load tasks"}), 500
 
 
@@ -412,13 +581,6 @@ def get_study_details():
     except ValueError:
         return jsonify({"error": "Invalid date"}), 400
 
-    if selected_date.weekday() == 6:
-        return jsonify({
-            "study_date": date_text,
-            "is_rest_day": True,
-            "activities": []
-        })
-
     task_minutes = {
         "English practice": 20,
         "Technical concept": 25,
@@ -431,6 +593,18 @@ def get_study_details():
     cursor = None
 
     try:
+        if not public_tab_visible("study-details"):
+            return jsonify({
+                "error": "Study details are hidden for the public account."
+            }), 403
+
+        if selected_date.weekday() == 6:
+            return jsonify({
+                "study_date": date_text,
+                "is_rest_day": True,
+                "activities": []
+            })
+
         conn = mysql.connector.connect(**app.config["MYSQL"])
         cursor = conn.cursor(dictionary=True)
 

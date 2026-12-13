@@ -14,7 +14,28 @@ selected.value = dateKey(new Date());
 let databaseTasks = [];
 let loaded = false;
 let saving = false;
+let currentRole = null;
+let publicVisibility = null;
 el('storage').setAttribute('role', 'status');
+
+const publicTabs = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'planner', label: 'Study planner' },
+  { id: 'study-details', label: 'Study Details' },
+  { id: 'analytics', label: 'Performance' },
+  { id: 'roadmap', label: 'Learning material' },
+  { id: 'games', label: 'Skill games' },
+  { id: 'focus', label: 'Focus guard' },
+  { id: 'news', label: 'AI intelligence' },
+  { id: 'jobs', label: 'Career tracker' },
+  { id: 'portfolio', label: 'Portfolio demo' }
+];
+const publicData = [
+  {
+    id: 'resource-explorer',
+    label: 'My Workspace / Personal Library in Portfolio Demo'
+  }
+];
 
 const plot = new Chart(el('chart'), { type: 'bar', data: { labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], datasets: [{ label: 'Completion (%)', data: [], backgroundColor: '#33816c', borderRadius: 5 }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 100, ticks: { stepSize: 25 } }, x: { grid: { display: false } } } } });
 
@@ -70,7 +91,7 @@ function updateLockDisplay(task) {
 
   const locked = isLocked(task);
   const pastPending = isPastPending(task);
-  box.disabled = saving || locked || pastPending;
+  box.disabled = currentRole === 'public' || saving || locked || pastPending;
 
   let status = task.status;
 
@@ -124,7 +145,7 @@ function render() {
       box.type = 'checkbox';
       box.checked = isCompleted(task);
       box.id = 'task-' + task.id;
-      box.disabled = saving;
+      box.disabled = currentRole === 'public' || saving;
       box.onchange = () => saveTask(task, box.checked);
       row.classList.toggle('task-completed', isCompleted(task));
       const time = document.createElement('small');
@@ -335,17 +356,19 @@ async function loadTasks() {
   el('summary').textContent = 'Loading tasks from MySQL…';
   el('week').textContent = 'Loading progress…';
   try {
-    // Prepare only the selected date, then read the saved history.
-    const preparation = await apiFetch('/api/tasks/ensure', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: selected.value }),
-      signal: AbortSignal.timeout(15000)
-    });
-    if (preparation.status === 404 || preparation.status === 405) {
-      throw new Error('Replace server.py and restart Flask on port 5000.');
+    if (currentRole === 'private') {
+      // Prepare only the selected date, then read the saved history.
+      const preparation = await apiFetch('/api/tasks/ensure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date: selected.value }),
+        signal: AbortSignal.timeout(15000)
+      });
+      if (preparation.status === 404 || preparation.status === 405) {
+        throw new Error('Replace server.py and restart Flask on port 5000.');
+      }
+      if (!preparation.ok) throw new Error('MySQL could not prepare daily tasks.');
     }
-    if (!preparation.ok) throw new Error('MySQL could not prepare daily tasks.');
     const response = await apiFetch('/api/tasks', {
       cache: 'no-store',
       signal: AbortSignal.timeout(15000)
@@ -371,7 +394,9 @@ async function loadTasks() {
       receiveTask(task, started, wallStarted)
     );
     loaded = true;
-    el('storage').textContent = 'Connected to MySQL · Changes save automatically';
+    el('storage').textContent = currentRole === 'public'
+      ? 'Connected to MySQL · Public account is read-only'
+      : 'Connected to MySQL · Changes save automatically';
     render();
   } catch (error) {
     el('summary').textContent = 'Tasks could not be loaded.';
@@ -388,18 +413,222 @@ document.querySelectorAll('#games button').forEach(button => button.onclick = ()
   el('answer').textContent = button.textContent === 'HAVING' ? 'Correct. HAVING filters groups after aggregation.' : 'Try again. WHERE filters rows before grouping.';
 });
 function showTab() {
-  const panels = [...document.querySelectorAll('main > [id]')];
-  const active = panels.find(panel => '#' + panel.id === location.hash) || el('overview');
-  panels.forEach(panel => { panel.hidden = panel !== active; });
+  const panels = [...document.querySelectorAll('main > [id]')]
+    .filter(panel => panel.id !== 'panel' || currentRole === 'private');
+  const visibleTabs = currentRole === 'public' && publicVisibility
+    ? new Set(publicVisibility.tabs)
+    : null;
+  const availablePanels = visibleTabs
+    ? panels.filter(panel => visibleTabs.has(panel.id))
+    : panels;
+  const active = availablePanels.find(
+    panel => '#' + panel.id === location.hash
+  ) || availablePanels.find(panel => panel.id === 'overview') ||
+    availablePanels[0];
+  panels.forEach(panel => {
+    panel.hidden = panel !== active || Boolean(
+      visibleTabs && !visibleTabs.has(panel.id)
+    );
+  });
   document.querySelectorAll('nav a').forEach(link => {
-    if (link.hash === '#' + active.id) link.setAttribute('aria-current', 'page');
+    if (active && link.hash === '#' + active.id) {
+      link.setAttribute('aria-current', 'page');
+    }
     else link.removeAttribute('aria-current');
   });
-  if (active.id === 'analytics') plot.resize();
+  if (active && location.hash && location.hash !== '#' + active.id &&
+      visibleTabs && !visibleTabs.has(location.hash.slice(1))) {
+    history.replaceState(null, '', location.pathname + location.search + '#' + active.id);
+  }
+  if (active && active.id === 'analytics') plot.resize();
 }
 window.addEventListener('hashchange', showTab);
 showTab();
-loadTasks();
+
+
+async function configureAccount() {
+  const response = await apiFetch('/api/session');
+  if (!response.ok) {
+    throw new Error('Unable to identify account access.');
+  }
+  const account = await response.json();
+  currentRole = account.role;
+
+  const avatar = document.getElementById('account-avatar');
+  const name = document.getElementById('account-name');
+  const role = document.getElementById('account-role');
+  const overviewName = document.getElementById('overview-name');
+  const panelLink = document.getElementById('panel-nav-link');
+
+  if (avatar) {
+    avatar.textContent = account.display_name.slice(0, 1).toUpperCase();
+  }
+  if (name) {
+    name.textContent = account.display_name;
+  }
+  if (role) {
+    role.textContent =
+      account.role === 'public'
+        ? 'Public account · Read-only'
+        : 'Private account · Edit access';
+  }
+  if (overviewName) {
+    overviewName.textContent = account.display_name;
+  }
+  if (panelLink) {
+    panelLink.hidden = account.role !== 'private';
+  }
+}
+
+function renderVisibilityOptions(containerId, options, selected) {
+  const container = el(containerId);
+  container.replaceChildren();
+
+  options.forEach(option => {
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = option.id;
+    checkbox.checked = selected.includes(option.id);
+    label.append(checkbox, document.createTextNode(option.label));
+    container.append(label);
+  });
+}
+
+function collectVisibilityOptions(containerId) {
+  return [...el(containerId).querySelectorAll('input:checked')]
+    .map(input => input.value);
+}
+
+function updateVisibilityCounts() {
+  el('public-tab-summary').textContent =
+    `${collectVisibilityOptions('public-tab-options').length} selected`;
+  el('public-data-summary').textContent =
+    `${collectVisibilityOptions('public-data-options').length} selected`;
+}
+
+async function loadPublicVisibility() {
+  const response = await apiFetch('/api/public-visibility');
+  const result = await response.json();
+  if (!response.ok || !result.visibility) {
+    throw new Error(result.error || 'Unable to load public view settings.');
+  }
+
+  publicVisibility = result.visibility;
+  if (currentRole === 'private') {
+    renderVisibilityOptions(
+      'public-tab-options',
+      publicTabs,
+      publicVisibility.tabs
+    );
+    renderVisibilityOptions(
+      'public-data-options',
+      publicData,
+      publicVisibility.data
+    );
+    updateVisibilityCounts();
+  } else {
+    const nav = document.querySelector('nav');
+    nav.querySelectorAll('a').forEach(link => link.remove());
+    publicTabs
+      .filter(tab => publicVisibility.tabs.includes(tab.id))
+      .forEach(tab => {
+        const link = document.createElement('a');
+        link.href = '#' + tab.id;
+        link.textContent = tab.label;
+        nav.append(link);
+      });
+    el('panel').remove();
+    const library = el('resource-explorer');
+    if (library) {
+      library.hidden = !publicVisibility.data.includes('resource-explorer');
+    }
+  }
+  showTab();
+}
+
+async function savePublicVisibility(event) {
+  event.preventDefault();
+  const message = el('public-visibility-message');
+  const saveButton = el('public-visibility-form').querySelector(
+    '.visibility-save-button'
+  );
+  const visibility = {
+    tabs: collectVisibilityOptions('public-tab-options'),
+    data: collectVisibilityOptions('public-data-options')
+  };
+
+  if (visibility.tabs.length === 0) {
+    message.textContent = 'Keep at least one public tab visible.';
+    return;
+  }
+
+  message.textContent = 'Saving…';
+  saveButton.disabled = true;
+  try {
+    const response = await apiFetch('/api/public-visibility', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(visibility)
+    });
+    const result = await response.json();
+    if (!response.ok || !result.visibility) {
+      throw new Error(result.error || 'Unable to save public view settings.');
+    }
+    publicVisibility = result.visibility;
+    message.textContent =
+      'Saved. The public account will see these changes the next time it opens the dashboard.';
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    saveButton.disabled = false;
+  }
+}
+
+async function initializeDashboard() {
+  try {
+    await configureAccount();
+    await loadPublicVisibility();
+
+    if (currentRole === 'public') {
+      if (publicVisibility.tabs.some(tab =>
+        tab === 'planner' || tab === 'analytics'
+      )) {
+        await loadTasks();
+      } else {
+        el('storage').textContent = 'Public dashboard loaded · Read-only';
+      }
+    } else {
+      await loadTasks();
+    }
+  } catch (error) {
+    el('storage').textContent = error.message;
+    if (currentRole === 'public') {
+      document.querySelectorAll('main > [id]').forEach(panel => {
+        panel.hidden = true;
+      });
+      document.querySelectorAll('nav a').forEach(link => link.remove());
+      const errorMessage = document.getElementById('public-access-error');
+      errorMessage.hidden = false;
+      errorMessage.textContent =
+        'Public view settings could not be loaded. Contact the account owner.';
+    }
+  }
+}
+
+el('public-visibility-form').addEventListener('submit', savePublicVisibility);
+el('public-visibility-form').addEventListener('change', updateVisibilityCounts);
+document.querySelectorAll('.visibility-select').forEach(button => {
+  button.addEventListener('click', () => {
+    const checked = button.dataset.checked === 'true';
+    el(button.dataset.target).querySelectorAll('input[type="checkbox"]')
+      .forEach(input => {
+        input.checked = checked;
+      });
+    updateVisibilityCounts();
+  });
+});
+initializeDashboard();
 
 
 async function prepareLogout() {

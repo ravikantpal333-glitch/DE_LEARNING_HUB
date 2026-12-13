@@ -14,11 +14,11 @@
     <form id="logout-form" class="account-bar" action="/logout" method="post">
 
         <div class="account-profile">
-            <span class="account-avatar" aria-hidden="true">J</span>
+            <span id="account-avatar" class="account-avatar" aria-hidden="true">P</span>
 
             <div class="account-details">
-                <strong>John</strong>
-                <span>Private account</span>
+                <strong id="account-name">Private</strong>
+                <span id="account-role">Private account</span>
             </div>
         </div>
 
@@ -35,68 +35,34 @@
 
         <span id="logout-message" role="status"></span>
     </form>
-    <header><strong><span class="mark">RP</span> Learning Hub</strong><small>Local workspace · Sample data</small>
+    <p id="public-access-error" hidden role="alert"></p>
+    <header><strong><span class="mark">RP</span> Learning Hub</strong>
+        <small>Local workspace · Sample data</small>
     </header>
     <div class="layout">
         <nav aria-label="Workspace"><a href="#overview">Overview</a>
-            <!--<a href="#planner">Study planner</a>
+            <a href="#planner">Study planner</a>
             <a href="#study-details">Study Details</a>
-            <a href="#analytics">Performance</a>-->
+            <a href="#analytics">Performance</a>
             <a href="#roadmap">Learning material</a>
             <a href="#games">Skill games</a>
             <a href="#focus">Focus guard</a>
             <a href="#news">AI intelligence</a>
             <a href="#jobs">Career tracker</a>
-            <a href="#portfolio">Portfolio demo</a>
+            <a href="#portfolio">Portfolio</a>
+            <a id="panel-nav-link" href="#panel" hidden>Panel</a>
         </nav>
         <main>
 
-            <div id="overview">
-                <div class="hero">
-
+            <section id="overview" class="overview-page">
+                <div class="overview-card">
+                    <span class="overview-kicker">DATA ENGINEERING LEARNING HUB</span>
+                    <h1>Welcome, <span id="overview-name">learner</span></h1>
+                    <p>Your learning workspace is ready. Open Portfolio Demo to browse your personal library and project
+                        collections.</p>
+                    <a class="overview-action" href="#portfolio">Open Portfolio Demo <span aria-hidden="true">→</span></a>
                 </div>
-
-                <!-- My Workspace / Personal Library -->
-                <section id="resource-explorer" class="resource-explorer">
-
-                    <div class="resource-header">
-                        <div>
-                            <h2>My Workspace</h2>
-                            <p>Your work, organized in one place.</p>
-                        </div>
-                        <span class="library-badge">Personal Library</span>
-                    </div>
-
-                    <div class="resource-toolbar">
-                        <input type="search" id="resourceSearch" placeholder="Search folders...">
-                    </div>
-
-                    <div id="folderView">
-                        <div class="resource-section-heading">
-                            <h3>All Folders</h3>
-                            <span>50+ Collections</span>
-                        </div>
-
-                        <div id="folderGrid" class="folder-grid"></div>
-                    </div>
-
-                    <div id="folderContents" hidden>
-
-                        <div class="folder-inner-header">
-                            <button id="backToFolders" type="button">
-                                ← Back to All Folders
-                            </button>
-
-                            <h3 id="currentFolderName"></h3>
-                            <p id="currentFolderDescription"></p>
-                        </div>
-
-                        <div id="fileList" class="file-list"></div>
-
-                    </div>
-
-                </section>
-            </div>
+            </section>
 
             <section id="planner">
                 <h2>Daily study planner</h2><label>Study date <input type="date" id="day"></label>
@@ -248,9 +214,103 @@
                 <p>No verified opportunities imported yet. Application tracking arrives in Phase 4.</p>
             </section>
             <section id="portfolio">
-                <h2>Portfolio demo</h2>
-                <p>This local prototype uses sample activities. Private sign-in and a separate read-only public demo are
-                    planned for later phases.</p>
+                <div class="portfolio-heading">
+                    <div>
+                        <span class="overview-kicker">MY PROJECT SPACE</span>
+                        <h1>Portfolio Demo</h1>
+                        <p>Explore your folders, learning resources and project collections.</p>
+                    </div>
+                    <span class="library-badge">Personal workspace</span>
+                </div>
+
+                <section id="resource-explorer" class="resource-explorer">
+                    <div class="resource-header">
+                        <div>
+                            <h2>My Workspace</h2>
+                            <p>Your work, organized in one place.</p>
+                        </div>
+                        <span class="library-badge">Personal Library</span>
+                    </div>
+
+                    <div class="resource-toolbar">
+                        <input type="search" id="resourceSearch" placeholder="Search folders...">
+                    </div>
+
+                    <div id="folderView">
+                        <div class="resource-section-heading">
+                            <h3>All Folders</h3>
+                            <span>50+ Collections</span>
+                        </div>
+                        <div id="folderGrid" class="folder-grid"></div>
+                    </div>
+
+                    <div id="folderContents" hidden>
+                        <div class="folder-inner-header">
+                            <button id="backToFolders" type="button">← Back to All Folders</button>
+                            <h3 id="currentFolderName"></h3>
+                            <p id="currentFolderDescription"></p>
+                        </div>
+                        <div id="fileList" class="file-list"></div>
+                    </div>
+                </section>
+            </section>
+
+            <section id="panel" class="control-panel" hidden>
+                <div class="control-panel-heading">
+                    <div>
+                        <span class="overview-kicker">PRIVATE ACCOUNT · ADMIN TOOLS</span>
+                        <h1>Public view control panel</h1>
+                        <p>Choose which pages and workspace data are visible when someone signs in to the public account.</p>
+                    </div>
+                    <span class="control-panel-badge">Owner access</span>
+                </div>
+
+                <form id="public-visibility-form">
+                    <div class="visibility-grid">
+                        <section class="visibility-card" aria-labelledby="public-tabs-title">
+                            <div class="visibility-card-heading">
+                                <div>
+                                    <span class="visibility-card-kicker">NAVIGATION</span>
+                                    <h2 id="public-tabs-title">Public tabs</h2>
+                                    <p>Add or remove existing dashboard tabs from the public menu.</p>
+                                </div>
+                                <span id="public-tab-summary" class="visibility-count"></span>
+                            </div>
+                            <div class="visibility-card-actions">
+                                <button type="button" class="visibility-select" data-target="public-tab-options"
+                                    data-checked="true">Show all</button>
+                                <button type="button" class="visibility-select" data-target="public-tab-options"
+                                    data-checked="false">Hide all</button>
+                            </div>
+                            <div id="public-tab-options" class="visibility-options"></div>
+                        </section>
+
+                        <section class="visibility-card" aria-labelledby="public-data-title">
+                            <div class="visibility-card-heading">
+                                <div>
+                                    <span class="visibility-card-kicker">WORKSPACE CONTENT</span>
+                                    <h2 id="public-data-title">Public data</h2>
+                                    <p>Control which workspace content appears inside Portfolio Demo.</p>
+                                </div>
+                                <span id="public-data-summary" class="visibility-count"></span>
+                            </div>
+                            <div class="visibility-card-actions">
+                                <button type="button" class="visibility-select" data-target="public-data-options"
+                                    data-checked="true">Show all</button>
+                                <button type="button" class="visibility-select" data-target="public-data-options"
+                                    data-checked="false">Hide all</button>
+                            </div>
+                            <div id="public-data-options" class="visibility-options"></div>
+                        </section>
+                    </div>
+
+                    <div class="visibility-save-bar">
+                        <p id="public-visibility-message" role="status">Changes apply to the public account after saving.</p>
+                        <button type="submit" class="visibility-save-button">
+                            <span aria-hidden="true">✓</span> Save public view
+                        </button>
+                    </div>
+                </form>
             </section>
         </main>
     </div>
