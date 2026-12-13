@@ -1,7 +1,9 @@
 from datetime import date, timedelta
+import re
 import json
 #from getpass import getpass
 import secrets
+import uuid
 from flask import session
 from flask import redirect, url_for
 from werkzeug.security import check_password_hash
@@ -9,6 +11,7 @@ import os
 import certifi
 from flask import Flask, jsonify, request, send_from_directory, render_template
 import mysql.connector
+import requests
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -56,7 +59,15 @@ app.config["LOGIN_USERNAME"] = required_environment_value("LOGIN_USERNAME")
 app.config["LOGIN_PASSWORD_HASH"] = required_environment_value("LOGIN_PASSWORD_HASH")
 app.config["PUBLIC_USERNAME"] = environment_value("PUBLIC_USERNAME", "public")
 app.config["PUBLIC_PASSWORD_HASH"] = environment_value("PUBLIC_PASSWORD_HASH")
+app.config["GEMINI_API_KEY"] = environment_value("GEMINI_API_KEY")
+app.config["GEMINI_MODEL"] = environment_value(
+    "GEMINI_MODEL",
+    "gemini-4-hydrogen",
+).strip()
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=10)
+
+if not re.fullmatch(r"[a-z0-9._-]+", app.config["GEMINI_MODEL"]):
+    raise RuntimeError("GEMINI_MODEL contains invalid characters")
 
 
 DB_TARGET = environment_value("DB_TARGET", "mysql").strip().lower()
@@ -109,6 +120,8 @@ PUBLIC_TAB_IDS = {
     "portfolio",
 }
 PUBLIC_DATA_IDS = {"resource-explorer"}
+QUIZ_LEVELS = {"Easy", "Medium", "Hard"}
+QUIZ_QUESTION_COUNT = 5
 DEFAULT_PUBLIC_VISIBILITY = {
     "tabs": [
         "overview",
@@ -236,7 +249,15 @@ def require_login():
     is_api = request.path.startswith("/api/")
     changes_data = request.method not in ("GET", "HEAD", "OPTIONS")
 
-    if is_api and changes_data and session.get("role") == "public":
+    public_quiz_write = request.endpoint in {
+        "create_daily_quiz",
+        "save_quiz_attempt",
+    }
+
+    if (
+        is_api and changes_data and session.get("role") == "public"
+        and not public_quiz_write
+    ):
         return jsonify({
             "error": "Read-only public account cannot change data."
         }), 403
@@ -415,6 +436,528 @@ def public_visibility():
         }), 500
 
 
+QUIZ_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "questions": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "topic": {"type": "STRING", "enum": ["Python", "SQL"]},
+                    "prompt": {"type": "STRING"},
+                    "options": {
+                        "type": "ARRAY",
+                        "items": {"type": "STRING"},
+                    },
+                    "correct_index": {"type": "INTEGER"},
+                    "explanation": {"type": "STRING"},
+                    "detailed_explanation": {"type": "STRING"},
+                },
+                "required": [
+                    "topic",
+                    "prompt",
+                    "options",
+                    "correct_index",
+                    "explanation",
+                    "detailed_explanation",
+                ],
+            },
+        },
+    },
+    "required": ["questions"],
+}
+
+
+class QuizProviderError(Exception):
+    def __init__(self, message, status_code=503):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def ensure_quiz_tables(cursor):
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS daily_quiz_sets (
+            username VARCHAR(191) NOT NULL,
+            quiz_date DATE NOT NULL,
+            difficulty VARCHAR(16) NOT NULL,
+            questions_json LONGTEXT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (username, quiz_date, difficulty)
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS daily_quiz_attempts (
+            attempt_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            username VARCHAR(191) NOT NULL,
+            quiz_date DATE NOT NULL,
+            difficulty VARCHAR(16) NOT NULL,
+            question_id CHAR(36) NOT NULL,
+            topic VARCHAR(20) NOT NULL,
+            question_prompt TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            correct_index TINYINT UNSIGNED NOT NULL,
+            selected_index TINYINT UNSIGNED NOT NULL,
+            is_correct TINYINT(1) NOT NULL,
+            explanation TEXT NOT NULL,
+            detailed_explanation MEDIUMTEXT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (attempt_id),
+            UNIQUE KEY uq_daily_quiz_attempt (
+                username, quiz_date, difficulty, question_id
+            ),
+            KEY ix_daily_quiz_history (username, created_at)
+        )
+    """)
+
+
+def normalize_quiz_text(value):
+    return re.sub(r"[^a-z0-9]+", " ", value.casefold()).strip()
+
+
+def validate_generated_questions(payload, recent_questions):
+    if not isinstance(payload, dict):
+        raise ValueError("AI response must be an object.")
+    questions = payload.get("questions")
+    if not isinstance(questions, list) or len(questions) != QUIZ_QUESTION_COUNT:
+        raise ValueError("AI response must contain five questions.")
+
+    recent = {
+        normalize_quiz_text(question)
+        for question in recent_questions
+        if isinstance(question, str)
+    }
+    seen = set()
+    validated = []
+    topic_counts = {"Python": 0, "SQL": 0}
+
+    for question in questions:
+        if not isinstance(question, dict):
+            raise ValueError("AI returned an invalid question.")
+
+        topic = question.get("topic")
+        prompt = question.get("prompt")
+        options = question.get("options")
+        correct_index = question.get("correct_index")
+        explanation = question.get("explanation")
+        detailed_explanation = question.get("detailed_explanation")
+
+        if topic not in topic_counts:
+            raise ValueError("AI returned an unsupported question topic.")
+        if not isinstance(prompt, str) or not 15 <= len(prompt.strip()) <= 500:
+            raise ValueError("AI returned an invalid question prompt.")
+        if (
+            not isinstance(options, list)
+            or len(options) != 4
+            or any(not isinstance(option, str) or not option.strip() for option in options)
+            or len({option.strip().casefold() for option in options}) != 4
+        ):
+            raise ValueError("Each question must have four distinct options.")
+        if type(correct_index) is not int or not 0 <= correct_index < 4:
+            raise ValueError("AI returned an invalid correct answer.")
+        if not isinstance(explanation, str) or len(explanation.strip()) < 15:
+            raise ValueError("AI returned an incomplete explanation.")
+        if (
+            not isinstance(detailed_explanation, str)
+            or len(detailed_explanation.strip()) < 50
+        ):
+            raise ValueError("AI returned an incomplete detailed explanation.")
+
+        normalized_prompt = normalize_quiz_text(prompt)
+        if normalized_prompt in seen or normalized_prompt in recent:
+            raise ValueError("AI repeated a recent question.")
+
+        seen.add(normalized_prompt)
+        topic_counts[topic] += 1
+        validated.append({
+            "question_id": str(uuid.uuid4()),
+            "topic": topic,
+            "prompt": prompt.strip(),
+            "options": [option.strip() for option in options],
+            "correct_index": correct_index,
+            "explanation": explanation.strip(),
+            "detailed_explanation": detailed_explanation.strip(),
+        })
+
+    if min(topic_counts.values()) < 2:
+        raise ValueError("AI questions must cover both Python and SQL.")
+
+    return validated
+
+
+def generate_quiz_questions(difficulty, recent_questions):
+    api_key = app.config.get("GEMINI_API_KEY")
+    if not api_key:
+        raise QuizProviderError(
+            "AI quiz is not configured. Add GEMINI_API_KEY to Render Environment."
+        )
+
+    prompt = (
+        f"Create exactly {QUIZ_QUESTION_COUNT} original multiple-choice "
+        f"questions for a data-engineering learner at {difficulty} difficulty. "
+        "Cover both Python and SQL, with at least two questions for each. "
+        "Focus on practical skills used in data engineering, including Python, "
+        "SQL, ETL, data quality, orchestration, and distributed data. "
+        "Use four distinct plausible options and exactly one correct answer. "
+        "The short explanation should teach why the answer is right. The "
+        "detailed explanation should be at least three useful sentences and "
+        "clarify the underlying concept. Do not invent current hiring statistics "
+        "or claim that you checked live job-market data. Do not repeat any of "
+        "these recent questions:\n"
+        + json.dumps(recent_questions[-30:], ensure_ascii=True)
+    )
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{app.config['GEMINI_MODEL']}:generateContent"
+    )
+
+    try:
+        response = requests.post(
+            url,
+            headers={"x-goog-api-key": api_key},
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "responseSchema": QUIZ_RESPONSE_SCHEMA,
+                    "temperature": 0.8,
+                    "maxOutputTokens": 6000,
+                },
+            },
+            timeout=(5, 45),
+        )
+    except requests.RequestException as error:
+        app.logger.warning("Gemini quiz request failed: %s", error.__class__.__name__)
+        raise QuizProviderError(
+            "The AI provider could not be reached. Please try again shortly."
+        ) from error
+
+    if response.status_code == 429:
+        raise QuizProviderError(
+            "The AI provider quota is temporarily reached. Try again later.",
+            503,
+        )
+    if response.status_code >= 400:
+        app.logger.warning(
+            "Gemini quiz request returned HTTP %s", response.status_code
+        )
+        raise QuizProviderError(
+            "The AI provider rejected the request. Check the API key and model."
+        )
+
+    try:
+        result = response.json()
+        generated_text = result["candidates"][0]["content"]["parts"][0]["text"]
+        generated_payload = json.loads(generated_text)
+        return validate_generated_questions(generated_payload, recent_questions)
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        app.logger.warning("Gemini returned an invalid quiz response")
+        raise QuizProviderError(
+            "The AI provider returned an invalid quiz. Please try again."
+        ) from error
+
+
+def serialize_quiz_attempt(row):
+    return {
+        "attempt_id": row["attempt_id"],
+        "quiz_date": row["quiz_date"].isoformat(),
+        "difficulty": row["difficulty"],
+        "question_id": row["question_id"],
+        "topic": row["topic"],
+        "prompt": row["question_prompt"],
+        "options": json.loads(row["options_json"]),
+        "correct_index": row["correct_index"],
+        "selected_index": row["selected_index"],
+        "is_correct": bool(row["is_correct"]),
+        "explanation": row["explanation"],
+        "detailed_explanation": row["detailed_explanation"],
+        "created_at": row["created_at"].isoformat(),
+    }
+
+
+def quiz_attempt_rows(cursor, username, quiz_date, difficulty):
+    cursor.execute("""
+        SELECT attempt_id, quiz_date, difficulty, question_id, topic,
+               question_prompt, options_json, correct_index, selected_index,
+               is_correct, explanation, detailed_explanation, created_at
+        FROM daily_quiz_attempts
+        WHERE username = %s AND quiz_date = %s AND difficulty = %s
+        ORDER BY attempt_id
+    """, (username, quiz_date, difficulty))
+    return [serialize_quiz_attempt(row) for row in cursor.fetchall()]
+
+
+def daily_quiz_response(cursor, username, quiz_date, difficulty, questions):
+    attempts = quiz_attempt_rows(cursor, username, quiz_date, difficulty)
+    return {
+        "quiz_date": quiz_date.isoformat(),
+        "difficulty": difficulty,
+        "questions": [
+            {
+                "question_id": question["question_id"],
+                "topic": question["topic"],
+                "prompt": question["prompt"],
+                "options": question["options"],
+            }
+            for question in questions
+        ],
+        "attempts": attempts,
+    }
+
+
+@app.route("/api/quiz/daily", methods=["POST"])
+def create_daily_quiz():
+    data = request.get_json(silent=True)
+    difficulty = data.get("difficulty") if isinstance(data, dict) else None
+    if difficulty not in QUIZ_LEVELS:
+        return jsonify({"error": "Choose Easy, Medium, or Hard difficulty."}), 400
+
+    username = session["username"]
+    try:
+        with mysql.connector.connect(**app.config["MYSQL"]) as connection:
+            with connection.cursor(dictionary=True) as cursor:
+                ensure_quiz_tables(cursor)
+                now = database_now(cursor)
+                quiz_date = (now + timedelta(hours=5, minutes=30)).date()
+                cursor.execute("""
+                    SELECT questions_json
+                    FROM daily_quiz_sets
+                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
+                """, (username, quiz_date, difficulty))
+                saved_set = cursor.fetchone()
+
+                if saved_set:
+                    questions = json.loads(saved_set["questions_json"])
+                    response_data = daily_quiz_response(
+                        cursor, username, quiz_date, difficulty, questions
+                    )
+                    connection.commit()
+                    return jsonify(response_data)
+
+                cursor.execute("""
+                    SELECT questions_json
+                    FROM daily_quiz_sets
+                    WHERE username = %s AND quiz_date >= %s
+                    ORDER BY quiz_date DESC
+                    LIMIT 30
+                """, (username, quiz_date - timedelta(days=30)))
+                recent_questions = []
+                for row in cursor.fetchall():
+                    try:
+                        saved_questions = json.loads(row["questions_json"])
+                    except (json.JSONDecodeError, TypeError):
+                        continue
+                    recent_questions.extend(
+                        question.get("prompt", "")
+                        for question in saved_questions
+                        if isinstance(question, dict)
+                        and isinstance(question.get("prompt"), str)
+                    )
+
+        questions = generate_quiz_questions(difficulty, recent_questions)
+
+        with mysql.connector.connect(**app.config["MYSQL"]) as connection:
+            with connection.cursor(dictionary=True) as cursor:
+                ensure_quiz_tables(cursor)
+                cursor.execute("""
+                    INSERT INTO daily_quiz_sets
+                        (username, quiz_date, difficulty, questions_json)
+                    VALUES (%s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE
+                        questions_json = questions_json
+                """, (
+                    username,
+                    quiz_date,
+                    difficulty,
+                    json.dumps(questions, ensure_ascii=True),
+                ))
+                cursor.execute("""
+                    SELECT questions_json
+                    FROM daily_quiz_sets
+                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
+                """, (username, quiz_date, difficulty))
+                saved_set = cursor.fetchone()
+                questions = json.loads(saved_set["questions_json"])
+                response_data = daily_quiz_response(
+                    cursor, username, quiz_date, difficulty, questions
+                )
+            connection.commit()
+
+        return jsonify(response_data)
+    except QuizProviderError as error:
+        return jsonify({"error": str(error)}), error.status_code
+    except (ValueError, TypeError, KeyError):
+        app.logger.exception("Saved daily quiz data was invalid")
+        return jsonify({"error": "Unable to load today's quiz."}), 500
+    except mysql.connector.Error:
+        app.logger.exception("Daily quiz database error")
+        return jsonify({"error": "Unable to load or save today's quiz."}), 500
+
+
+@app.route("/api/quiz/attempts", methods=["POST"])
+def save_quiz_attempt():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Quiz answer data is required."}), 400
+
+    difficulty = data.get("difficulty")
+    question_id = data.get("question_id")
+    selected_index = data.get("selected_index")
+    quiz_date_text = data.get("quiz_date")
+    if (
+        difficulty not in QUIZ_LEVELS
+        or not isinstance(question_id, str)
+        or type(selected_index) is not int
+        or not 0 <= selected_index < 4
+        or not isinstance(quiz_date_text, str)
+    ):
+        return jsonify({"error": "Invalid quiz answer data."}), 400
+
+    try:
+        quiz_date = date.fromisoformat(quiz_date_text)
+        if quiz_date.isoformat() != quiz_date_text:
+            raise ValueError
+    except ValueError:
+        return jsonify({"error": "Invalid quiz date."}), 400
+
+    username = session["username"]
+    try:
+        with mysql.connector.connect(**app.config["MYSQL"]) as connection:
+            with connection.cursor(dictionary=True) as cursor:
+                ensure_quiz_tables(cursor)
+                today = (
+                    database_now(cursor) + timedelta(hours=5, minutes=30)
+                ).date()
+                if quiz_date != today:
+                    return jsonify({"error": "Only today's quiz can be attempted."}), 400
+
+                cursor.execute("""
+                    SELECT questions_json
+                    FROM daily_quiz_sets
+                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
+                """, (username, quiz_date, difficulty))
+                saved_set = cursor.fetchone()
+                if not saved_set:
+                    return jsonify({"error": "Today's quiz set was not found."}), 404
+
+                questions = json.loads(saved_set["questions_json"])
+                question = next(
+                    (
+                        item for item in questions
+                        if item.get("question_id") == question_id
+                    ),
+                    None,
+                )
+                if question is None:
+                    return jsonify({"error": "Quiz question was not found."}), 404
+
+                cursor.execute("""
+                    SELECT attempt_id, quiz_date, difficulty, question_id, topic,
+                           question_prompt, options_json, correct_index,
+                           selected_index, is_correct, explanation,
+                           detailed_explanation, created_at
+                    FROM daily_quiz_attempts
+                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
+                      AND question_id = %s
+                """, (username, quiz_date, difficulty, question_id))
+                saved_attempt = cursor.fetchone()
+                if not saved_attempt:
+                    correct_index = question["correct_index"]
+                    cursor.execute("""
+                        INSERT INTO daily_quiz_attempts (
+                            username, quiz_date, difficulty, question_id, topic,
+                            question_prompt, options_json, correct_index,
+                            selected_index, is_correct, explanation,
+                            detailed_explanation
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        ON DUPLICATE KEY UPDATE attempt_id = attempt_id
+                    """, (
+                        username,
+                        quiz_date,
+                        difficulty,
+                        question_id,
+                        question["topic"],
+                        question["prompt"],
+                        json.dumps(question["options"], ensure_ascii=True),
+                        correct_index,
+                        selected_index,
+                        int(selected_index == correct_index),
+                        question["explanation"],
+                        question["detailed_explanation"],
+                    ))
+                    cursor.execute("""
+                        SELECT attempt_id, quiz_date, difficulty, question_id, topic,
+                               question_prompt, options_json, correct_index,
+                               selected_index, is_correct, explanation,
+                               detailed_explanation, created_at
+                        FROM daily_quiz_attempts
+                        WHERE username = %s AND quiz_date = %s AND difficulty = %s
+                          AND question_id = %s
+                    """, (username, quiz_date, difficulty, question_id))
+                    saved_attempt = cursor.fetchone()
+
+                cursor.execute("""
+                    SELECT COUNT(*) AS attempted,
+                           COALESCE(SUM(is_correct), 0) AS score
+                    FROM daily_quiz_attempts
+                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
+                """, (username, quiz_date, difficulty))
+                totals = cursor.fetchone()
+                result = {
+                    "attempt": serialize_quiz_attempt(saved_attempt),
+                    "attempted": totals["attempted"],
+                    "score": totals["score"],
+                    "total": QUIZ_QUESTION_COUNT,
+                }
+            connection.commit()
+
+        return jsonify(result)
+    except (ValueError, TypeError, KeyError):
+        app.logger.exception("Quiz attempt data was invalid")
+        return jsonify({"error": "Unable to save this quiz answer."}), 500
+    except mysql.connector.Error:
+        app.logger.exception("Quiz attempt database error")
+        return jsonify({"error": "Unable to save this quiz answer."}), 500
+
+
+@app.route("/api/quiz/history", methods=["GET"])
+def get_quiz_history():
+    try:
+        limit = int(request.args.get("limit", "50"))
+    except ValueError:
+        return jsonify({"error": "History limit must be a number."}), 400
+    if not 1 <= limit <= 100:
+        return jsonify({"error": "History limit must be between 1 and 100."}), 400
+
+    try:
+        with mysql.connector.connect(**app.config["MYSQL"]) as connection:
+            with connection.cursor(dictionary=True) as cursor:
+                ensure_quiz_tables(cursor)
+                cursor.execute(f"""
+                    SELECT attempt_id, quiz_date, difficulty, question_id, topic,
+                           question_prompt, options_json, correct_index,
+                           selected_index, is_correct, explanation,
+                           detailed_explanation, created_at
+                    FROM daily_quiz_attempts
+                    WHERE username = %s
+                    ORDER BY attempt_id DESC
+                    LIMIT {limit}
+                """, (session["username"],))
+                history = [
+                    serialize_quiz_attempt(row)
+                    for row in cursor.fetchall()
+                ]
+            connection.commit()
+        return jsonify({"attempts": history})
+    except (ValueError, TypeError, KeyError):
+        app.logger.exception("Saved quiz history data was invalid")
+        return jsonify({"error": "Unable to load quiz history."}), 500
+    except mysql.connector.Error:
+        app.logger.exception("Quiz history database error")
+        return jsonify({"error": "Unable to load quiz history."}), 500
+
+
 
 @app.route("/api/tasks/ensure", methods=["POST"])
 def ensure_daily_tasks():
@@ -528,6 +1071,13 @@ def update_task(task_id):
                 
                 # Calculate today's date in India from the database UTC clock.
                 today_ist = (now + timedelta(hours=5, minutes=30)).date()
+
+                if task["task_date"] > today_ist:
+                    connection.rollback()
+                    return jsonify({
+                        "error": "Future-date tasks cannot be changed.",
+                        "task": current
+                    }), 409
 
                 is_past_date = task["task_date"] < today_ist
                 was_completed = task["status"].strip().lower() == "completed"

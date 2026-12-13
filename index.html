@@ -186,10 +186,129 @@
                     id="details"></small>
                 <p>Sunday is a rest day. Saturday is your weekly review.</p>
             </section>
-            <section id="roadmap">
-                <h2>Six-month roadmap</h2>
-                <ol id="months"></ol><a href="https://learn.microsoft.com/training/">Microsoft Learn</a> · <a
-                    href="https://github.com/DataTalksClub/data-engineering-zoomcamp">Data Engineering Zoomcamp</a>
+            <section id="roadmap" class="learning-page">
+                <div class="learning-page-heading">
+                    <div>
+                        <h1>Learning Material</h1>
+                        <p>Build your data-engineering skills with a guided roadmap and daily practice.</p>
+                    </div>
+                    <span class="learning-stage-count">Roadmap · Practice · History</span>
+                </div>
+
+                <details id="learning-path-folder" class="learning-folder">
+                    <summary class="learning-folder-summary">
+                        <span class="learning-folder-index">01</span>
+                        <span class="learning-folder-label">
+                            <strong>YOUR LEARNING PATH</strong>
+                            <small>Six learning stages and reference resources</small>
+                        </span>
+                        <span class="learning-folder-toggle" aria-hidden="true">Open <span>＋</span></span>
+                    </summary>
+                    <div class="learning-folder-content">
+                        <div class="learning-list-heading">
+                            <div>
+                                <h2>Roadmap</h2>
+                                <p>Work through the topics in order; each stage builds on the previous one.</p>
+                            </div>
+                            <span>01 — 06</span>
+                        </div>
+                        <div id="months" class="learning-roadmap-list" aria-label="Six-stage learning roadmap"></div>
+
+                        <div class="learning-resources">
+                            <span>REFERENCE RESOURCES</span>
+                            <a href="https://learn.microsoft.com/training/" target="_blank" rel="noopener noreferrer">
+                                Microsoft Learn <span aria-hidden="true">↗</span>
+                            </a>
+                            <a href="https://github.com/DataTalksClub/data-engineering-zoomcamp" target="_blank"
+                                rel="noopener noreferrer">
+                                Data Engineering Zoomcamp <span aria-hidden="true">↗</span>
+                            </a>
+                        </div>
+
+                    </div>
+                </details>
+
+                <details id="daily-practice-folder" class="learning-folder">
+                    <summary class="learning-folder-summary">
+                        <span class="learning-folder-index">02</span>
+                        <span class="learning-folder-label">
+                            <strong>DAILY PRACTICE</strong>
+                            <small>AI-generated Python + SQL questions, saved scores and explanations</small>
+                        </span>
+                        <span class="learning-folder-toggle" aria-hidden="true">Open <span>＋</span></span>
+                    </summary>
+                    <div class="learning-folder-content">
+                        <section id="daily-quiz" class="daily-quiz" aria-labelledby="daily-quiz-title">
+                            <div class="quiz-heading">
+                                <div>
+                                    <span class="learning-kicker">DAILY PRACTICE</span>
+                                    <h2 id="daily-quiz-title">Python + SQL challenge</h2>
+                                    <p>Five AI-generated questions per difficulty. Answers and scores are saved to your account.</p>
+                                </div>
+                                <span id="quiz-today" class="quiz-date-pill">Today</span>
+                            </div>
+
+                            <div class="quiz-level-switch" role="group" aria-label="Choose quiz difficulty">
+                                <button type="button" data-quiz-level="Easy" aria-pressed="true">Easy</button>
+                                <button type="button" data-quiz-level="Medium" aria-pressed="false">Medium</button>
+                                <button type="button" data-quiz-level="Hard" aria-pressed="false">Hard</button>
+                            </div>
+
+                            <p id="quiz-status" class="quiz-status" role="status" aria-live="polite">
+                                Opening Daily Practice loads your saved questions or generates a new set.
+                            </p>
+                            <div class="quiz-progress-meta">
+                                <span id="quiz-counter">Question 0 of 5</span>
+                                <strong id="quiz-score">Score 0 / 5</strong>
+                            </div>
+                            <div class="quiz-progress-track" role="progressbar" aria-label="Daily quiz progress"
+                                aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+                                <span id="quiz-progress-fill"></span>
+                            </div>
+
+                            <div class="quiz-question-card">
+                                <div class="quiz-question-meta">
+                                    <span id="quiz-topic" class="quiz-topic-badge">Python</span>
+                                    <span id="quiz-difficulty-label" class="quiz-difficulty-badge">Easy</span>
+                                </div>
+                                <h3 id="quiz-prompt" tabindex="-1">Preparing today's questions…</h3>
+                                <div id="quiz-options" class="quiz-options" role="radiogroup"
+                                    aria-label="Answer choices"></div>
+                                <p id="quiz-feedback" class="quiz-feedback" role="status" aria-live="polite"></p>
+                                <button id="quiz-details-button" class="quiz-details-button" type="button" hidden>
+                                    Show full explanation
+                                </button>
+                                <p id="quiz-detailed-explanation" class="quiz-detailed-explanation" hidden></p>
+                            </div>
+
+                            <div class="quiz-actions">
+                                <button id="quiz-next" class="quiz-button quiz-primary" type="button" hidden>
+                                    Next question
+                                </button>
+                            </div>
+                            <div class="quiz-footnote">
+                                <strong id="quiz-save-note">Attempts are saved in your account's TiDB database.</strong>
+                                <span>Choose an option to submit it immediately.</span>
+                            </div>
+                        </section>
+                        <details id="quiz-history-folder" class="quiz-history-folder">
+                            <summary>
+                                <span>ATTEMPT HISTORY</span>
+                                <span id="quiz-history-count">View saved attempts</span>
+                            </summary>
+                            <div class="quiz-history-content">
+                                <div class="quiz-history-toolbar">
+                                    <p id="quiz-history-status" role="status" aria-live="polite">
+                                        Your recent answers will appear here.
+                                    </p>
+                                    <button id="quiz-history-refresh" class="quiz-button quiz-secondary"
+                                        type="button">Refresh history</button>
+                                </div>
+                                <div id="quiz-history-list" class="quiz-history-list"></div>
+                            </div>
+                        </details>
+                    </div>
+                </details>
             </section>
             <section id="games">
                 <h2>Skill games</h2>

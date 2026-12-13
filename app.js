@@ -1,21 +1,63 @@
 const roadmap = [
-  'Python + Advanced SQL', 'pandas, APIs and ETL/ELT',
-  'PySpark and Databricks', 'Azure and Cloud Data Engineering',
-  'Airflow, dbt, Docker and Git', 'Portfolio projects and interview preparation'
+  {
+    title: 'Python + Advanced SQL',
+    description: 'Strengthen Python fundamentals, query design, joins and window functions.',
+    focus: 'Python · SQL'
+  },
+  {
+    title: 'pandas, APIs and ETL/ELT',
+    description: 'Transform tabular data and build reliable API-driven data pipelines.',
+    focus: 'Data pipelines'
+  },
+  {
+    title: 'PySpark and Databricks',
+    description: 'Work with distributed data and production-style lakehouse workflows.',
+    focus: 'Big data'
+  },
+  {
+    title: 'Azure and Cloud Data Engineering',
+    description: 'Learn cloud storage, orchestration and managed data services.',
+    focus: 'Cloud'
+  },
+  {
+    title: 'Airflow, dbt, Docker and Git',
+    description: 'Orchestrate, test, package and version-control data projects.',
+    focus: 'Engineering tools'
+  },
+  {
+    title: 'Portfolio projects and interviews',
+    description: 'Present end-to-end projects and prepare to explain design decisions.',
+    focus: 'Career ready'
+  }
 ];
+const quizQuestionCount = 5;
 const el = id => document.getElementById(id);
 const dateKey = date => [
   date.getFullYear(),
   String(date.getMonth() + 1).padStart(2, '0'),
   String(date.getDate()).padStart(2, '0')
 ].join('-');
+const indiaToday = () =>
+  new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
 const selected = el('day');
 selected.value = dateKey(new Date());
 let databaseTasks = [];
 let loaded = false;
 let saving = false;
 let currentRole = null;
+let currentUsername = 'guest';
 let publicVisibility = null;
+let quizDate = indiaToday();
+let quizLevel = 'Easy';
+let quizQuestions = [];
+let quizAttempts = new Map();
+let quizIndex = 0;
+let quizSelectedIndex = null;
+let quizLoading = false;
+let quizSaving = false;
+let quizError = '';
+let quizDetailsVisible = false;
+let quizRequestNumber = 0;
 el('storage').setAttribute('role', 'status');
 
 const publicTabs = [
@@ -73,14 +115,12 @@ function isLocked(task) {
     (task.locked || remainingSeconds(task) <= 0);
 }
 
+function isFutureDate(task) {
+  return task.task_date > indiaToday();
+}
+
 function isPastPending(task) {
-  const indiaTime = new Date(
-    Date.now() + 330 * 60 * 1000
-  );
-
-  const today = indiaTime.toISOString().slice(0, 10);
-
-  return task.task_date < today && !isCompleted(task);
+  return task.task_date < indiaToday() && !isCompleted(task);
 }
 
 function updateLockDisplay(task) {
@@ -90,12 +130,16 @@ function updateLockDisplay(task) {
   if (!box || !time) return;
 
   const locked = isLocked(task);
+  const futureDate = isFutureDate(task);
   const pastPending = isPastPending(task);
-  box.disabled = currentRole === 'public' || saving || locked || pastPending;
+  box.disabled = currentRole === 'public' || saving || locked ||
+    pastPending || futureDate;
 
   let status = task.status;
 
-  if (pastPending) {
+  if (futureDate) {
+    status += ' · Future date, locked until scheduled';
+  } else if (pastPending) {
     status += ' · Past date, completion closed';
   } else if (locked) {
     status += ' · Locked';
@@ -145,7 +189,7 @@ function render() {
       box.type = 'checkbox';
       box.checked = isCompleted(task);
       box.id = 'task-' + task.id;
-      box.disabled = currentRole === 'public' || saving;
+      box.disabled = currentRole === 'public' || saving || isFutureDate(task);
       box.onchange = () => saveTask(task, box.checked);
       row.classList.toggle('task-completed', isCompleted(task));
       const time = document.createElement('small');
@@ -282,6 +326,13 @@ function render() {
 
 async function saveTask(task, checked) {
   if (saving) return;
+  if (isFutureDate(task)) {
+    el('storage').textContent =
+      'Future-date tasks are locked until their scheduled date.';
+
+    render();
+    return;
+  }
   if (checked && isPastPending(task)) {
     el('storage').textContent =
       'Past-date tasks cannot be marked completed.';
@@ -407,7 +458,360 @@ async function loadTasks() {
   }
 }
 
-roadmap.forEach(topic => { const item = document.createElement('li'); item.textContent = topic; el('months').append(item); });
+function renderRoadmap() {
+  const container = el('months');
+  container.replaceChildren();
+
+  roadmap.forEach((stage, index) => {
+    const row = document.createElement('article');
+    row.className = 'learning-row';
+
+    const number = document.createElement('span');
+    number.className = 'learning-row-number';
+    number.textContent = String(index + 1).padStart(2, '0');
+
+    const content = document.createElement('div');
+    content.className = 'learning-row-content';
+    const title = document.createElement('h3');
+    title.textContent = stage.title;
+    const description = document.createElement('p');
+    description.textContent = stage.description;
+    content.append(title, description);
+
+    const focus = document.createElement('span');
+    focus.className = 'learning-row-focus';
+    focus.textContent = stage.focus;
+
+    row.append(number, content, focus);
+    container.append(row);
+  });
+}
+
+function validQuizQuestion(question) {
+  return question && typeof question.question_id === 'string' &&
+    typeof question.topic === 'string' &&
+    typeof question.prompt === 'string' &&
+    Array.isArray(question.options) && question.options.length === 4 &&
+    question.options.every(option => typeof option === 'string');
+}
+
+function renderQuiz() {
+  const options = el('quiz-options');
+  const feedback = el('quiz-feedback');
+  const status = el('quiz-status');
+  const nextButton = el('quiz-next');
+  const correctCount = [...quizAttempts.values()]
+    .filter(attempt => attempt.is_correct).length;
+  const attemptedCount = quizAttempts.size;
+  const progressBar = document.querySelector('.quiz-progress-track');
+
+  el('quiz-today').textContent = quizDate
+    ? new Date(`${quizDate}T00:00:00Z`).toLocaleDateString('en-IN', {
+      timeZone: 'UTC',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    })
+    : 'Today';
+  el('quiz-score').textContent = `Score ${correctCount} / ${quizQuestionCount}`;
+  el('quiz-counter').textContent = quizQuestions.length
+    ? `Question ${Math.min(quizIndex + 1, quizQuestionCount)} of ${quizQuestionCount}`
+    : `Question 0 of ${quizQuestionCount}`;
+  el('quiz-progress-fill').style.width =
+    `${Math.round(attemptedCount / quizQuestionCount * 100)}%`;
+  progressBar.setAttribute('aria-valuenow', String(attemptedCount));
+
+  document.querySelectorAll('[data-quiz-level]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.quizLevel === quizLevel));
+    button.disabled = quizLoading;
+  });
+
+  status.className = quizError ? 'quiz-status is-error' : 'quiz-status';
+  status.textContent = quizError || (quizLoading
+    ? 'Loading your saved questions or generating today’s challenge…'
+    : quizQuestions.length
+      ? 'Choose an answer to submit it. Your first answer is saved to your account.'
+      : 'Open Daily Practice to load a question set.');
+
+  options.replaceChildren();
+  feedback.className = 'quiz-feedback';
+  feedback.textContent = '';
+  nextButton.hidden = true;
+  el('quiz-details-button').hidden = true;
+  el('quiz-detailed-explanation').hidden = true;
+  el('quiz-detailed-explanation').textContent = '';
+
+  if (quizLoading || !quizQuestions.length) {
+    el('quiz-topic').textContent = 'Python + SQL';
+    el('quiz-difficulty-label').textContent = quizLevel;
+    el('quiz-prompt').textContent = quizError
+      ? 'The practice set is not available yet.'
+      : 'Your questions will appear here.';
+    return;
+  }
+
+  if (quizIndex >= quizQuestions.length) {
+    el('quiz-counter').textContent = 'Daily set complete';
+    el('quiz-topic').textContent = 'Your result';
+    el('quiz-difficulty-label').textContent = quizLevel;
+    el('quiz-prompt').textContent =
+      `You scored ${correctCount} out of ${quizQuestionCount}.`;
+    feedback.className = 'quiz-feedback is-correct';
+    feedback.textContent = 'Your answers and explanations are saved in Attempt History.';
+    return;
+  }
+
+  const question = quizQuestions[quizIndex];
+  const attempt = quizAttempts.get(question.question_id);
+  el('quiz-counter').textContent =
+    `Question ${Math.min(quizIndex + 1, quizQuestionCount)} of ${quizQuestionCount}`;
+  el('quiz-topic').textContent = question.topic;
+  el('quiz-difficulty-label').textContent = quizLevel;
+  el('quiz-prompt').textContent = question.prompt;
+
+  question.options.forEach((option, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'quiz-option';
+    button.setAttribute('role', 'radio');
+    button.setAttribute(
+      'aria-checked',
+      String(attempt
+        ? attempt.selected_index === index
+        : quizSelectedIndex === index)
+    );
+    button.textContent = option;
+    button.disabled = Boolean(attempt) || quizSaving;
+
+    if (attempt && index === attempt.correct_index) {
+      button.classList.add('is-correct');
+    } else if (
+      attempt &&
+      attempt.selected_index === index &&
+      !attempt.is_correct
+    ) {
+      button.classList.add('is-incorrect');
+    }
+
+    button.addEventListener('click', () => submitQuizAnswer(index));
+    options.append(button);
+  });
+
+  if (quizSaving) {
+    feedback.textContent = 'Saving your answer…';
+  } else if (attempt) {
+    feedback.className = attempt.is_correct
+      ? 'quiz-feedback is-correct'
+      : 'quiz-feedback is-incorrect';
+    feedback.textContent =
+      `${attempt.is_correct ? 'Correct.' : 'Not quite.'} ${attempt.explanation}`;
+    el('quiz-details-button').hidden = false;
+    el('quiz-details-button').textContent = quizDetailsVisible
+      ? 'Hide full explanation'
+      : 'Show full explanation';
+    el('quiz-detailed-explanation').textContent = attempt.detailed_explanation;
+    el('quiz-detailed-explanation').hidden = !quizDetailsVisible;
+    nextButton.hidden = false;
+    nextButton.textContent = quizIndex === quizQuestionCount - 1
+      ? 'Finish daily quiz'
+      : 'Next question';
+  } else if (quizError) {
+    feedback.className = 'quiz-feedback is-incorrect';
+    feedback.textContent = quizError;
+  }
+}
+
+async function loadDailyQuiz(level = quizLevel) {
+  const requestNumber = ++quizRequestNumber;
+  quizLevel = level;
+  quizQuestions = [];
+  quizAttempts = new Map();
+  quizIndex = 0;
+  quizSelectedIndex = null;
+  quizError = '';
+  quizDetailsVisible = false;
+  quizLoading = true;
+  quizDate = indiaToday();
+  renderQuiz();
+
+  try {
+    const response = await apiFetch('/api/quiz/daily', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ difficulty: level }),
+      signal: AbortSignal.timeout(90000)
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Unable to load the daily quiz.');
+    }
+    if (
+      data.difficulty !== level ||
+      typeof data.quiz_date !== 'string' ||
+      !Array.isArray(data.questions) ||
+      data.questions.length !== quizQuestionCount ||
+      !data.questions.every(validQuizQuestion) ||
+      !Array.isArray(data.attempts)
+    ) {
+      throw new Error('The server returned an invalid quiz set.');
+    }
+    if (requestNumber !== quizRequestNumber) return;
+
+    quizDate = data.quiz_date;
+    quizQuestions = data.questions;
+    quizAttempts = new Map(data.attempts.map(attempt => [
+      attempt.question_id,
+      attempt
+    ]));
+    quizIndex = quizQuestions.findIndex(question =>
+      !quizAttempts.has(question.question_id)
+    );
+    if (quizIndex < 0) quizIndex = quizQuestionCount;
+  } catch (error) {
+    if (requestNumber !== quizRequestNumber) return;
+    quizError = error.message || 'Unable to load the daily quiz.';
+  } finally {
+    if (requestNumber === quizRequestNumber) {
+      quizLoading = false;
+      renderQuiz();
+    }
+  }
+}
+
+async function submitQuizAnswer(selectedIndex) {
+  const question = quizQuestions[quizIndex];
+  if (
+    !question ||
+    quizAttempts.has(question.question_id) ||
+    quizSaving ||
+    !Number.isInteger(selectedIndex) ||
+    selectedIndex < 0 ||
+    selectedIndex > 3
+  ) {
+    return;
+  }
+
+  quizSelectedIndex = selectedIndex;
+  quizSaving = true;
+  quizError = '';
+  renderQuiz();
+
+  try {
+    const response = await apiFetch('/api/quiz/attempts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quiz_date: quizDate,
+        difficulty: quizLevel,
+        question_id: question.question_id,
+        selected_index: selectedIndex
+      })
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Unable to save this answer.');
+    }
+    if (!data.attempt || data.attempt.question_id !== question.question_id) {
+      throw new Error('The server returned an invalid answer result.');
+    }
+
+    quizAttempts.set(question.question_id, data.attempt);
+    quizSelectedIndex = null;
+    quizDetailsVisible = false;
+  } catch (error) {
+    quizError = error.message || 'Unable to save this answer.';
+  } finally {
+    quizSaving = false;
+    renderQuiz();
+  }
+}
+
+function advanceQuiz() {
+  if (quizSaving || !quizQuestions.length) return;
+
+  const nextIndex = quizQuestions.findIndex((question, index) =>
+    index > quizIndex && !quizAttempts.has(question.question_id)
+  );
+  quizIndex = nextIndex < 0 ? quizQuestionCount : nextIndex;
+  quizSelectedIndex = null;
+  quizDetailsVisible = false;
+  quizError = '';
+  renderQuiz();
+  el('quiz-prompt').focus();
+}
+
+function renderQuizHistory(attempts) {
+  const list = el('quiz-history-list');
+  list.replaceChildren();
+  el('quiz-history-count').textContent =
+    `${attempts.length} saved ${attempts.length === 1 ? 'answer' : 'answers'}`;
+
+  if (!attempts.length) {
+    const empty = document.createElement('p');
+    empty.className = 'quiz-history-empty';
+    empty.textContent = 'No quiz answers have been saved yet.';
+    list.append(empty);
+    return;
+  }
+
+  attempts.forEach(attempt => {
+    const card = document.createElement('article');
+    card.className = 'quiz-history-item';
+
+    const header = document.createElement('div');
+    header.className = 'quiz-history-item-header';
+    const metadata = document.createElement('span');
+    metadata.textContent =
+      `${attempt.quiz_date} · ${attempt.difficulty} · ${attempt.topic}`;
+    const result = document.createElement('span');
+    result.className = `quiz-history-result ${
+      attempt.is_correct ? 'is-correct' : 'is-incorrect'
+    }`;
+    result.textContent = attempt.is_correct ? 'Correct' : 'Incorrect';
+    header.append(metadata, result);
+
+    const prompt = document.createElement('h4');
+    prompt.textContent = attempt.prompt;
+    const selected = document.createElement('p');
+    selected.textContent = `Your answer: ${attempt.options[attempt.selected_index]}`;
+    const correct = document.createElement('p');
+    correct.textContent =
+      `Correct answer: ${attempt.options[attempt.correct_index]}`;
+    const explanation = document.createElement('p');
+    explanation.textContent = attempt.explanation;
+
+    const detail = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Read full explanation';
+    const fullExplanation = document.createElement('p');
+    fullExplanation.textContent = attempt.detailed_explanation;
+    detail.append(summary, fullExplanation);
+    card.append(header, prompt, selected, correct, explanation, detail);
+    list.append(card);
+  });
+}
+
+async function loadQuizHistory() {
+  const status = el('quiz-history-status');
+  status.textContent = 'Loading saved attempts…';
+
+  try {
+    const response = await apiFetch('/api/quiz/history?limit=50');
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Unable to load quiz history.');
+    }
+    if (!Array.isArray(data.attempts)) {
+      throw new Error('The server returned invalid quiz history.');
+    }
+    renderQuizHistory(data.attempts);
+    status.textContent = 'Showing your most recent saved answers.';
+  } catch (error) {
+    status.textContent = error.message || 'Unable to load quiz history.';
+  }
+}
+
+renderRoadmap();
 selected.onchange = loadTasks;
 document.querySelectorAll('#games button').forEach(button => button.onclick = () => {
   el('answer').textContent = button.textContent === 'HAVING' ? 'Correct. HAVING filters groups after aggregation.' : 'Try again. WHERE filters rows before grouping.';
@@ -453,6 +857,7 @@ async function configureAccount() {
   }
   const account = await response.json();
   currentRole = account.role;
+  currentUsername = account.username;
 
   const avatar = document.getElementById('account-avatar');
   const name = document.getElementById('account-name');
@@ -618,6 +1023,25 @@ async function initializeDashboard() {
 
 el('public-visibility-form').addEventListener('submit', savePublicVisibility);
 el('public-visibility-form').addEventListener('change', updateVisibilityCounts);
+document.querySelectorAll('[data-quiz-level]').forEach(button => {
+  button.addEventListener('click', () => {
+    loadDailyQuiz(button.dataset.quizLevel);
+  });
+});
+el('quiz-next').addEventListener('click', advanceQuiz);
+el('quiz-details-button').addEventListener('click', () => {
+  quizDetailsVisible = !quizDetailsVisible;
+  renderQuiz();
+});
+el('daily-practice-folder').addEventListener('toggle', event => {
+  if (event.currentTarget.open && !quizLoading && !quizQuestions.length) {
+    loadDailyQuiz(quizLevel);
+  }
+});
+el('quiz-history-folder').addEventListener('toggle', event => {
+  if (event.currentTarget.open) loadQuizHistory();
+});
+el('quiz-history-refresh').addEventListener('click', loadQuizHistory);
 document.querySelectorAll('.visibility-select').forEach(button => {
   button.addEventListener('click', () => {
     const checked = button.dataset.checked === 'true';
