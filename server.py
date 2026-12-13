@@ -19,25 +19,47 @@ load_dotenv(
 )
 
 
+def environment_value(name, default=None):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+
+    try:
+        decoded = json.loads(value)
+    except json.JSONDecodeError:
+        if len(value) >= 2 and value[0] == value[-1] == "'":
+            return value[1:-1]
+        return value
+
+    return decoded if isinstance(decoded, str) else value
+
+
+def required_environment_value(name):
+    value = environment_value(name)
+    if not value:
+        raise RuntimeError(f"Missing environment variable: {name}")
+    return value
+
+
 app = Flask(__name__)
 
 app.config.update(
-    SECRET_KEY=os.environ["FLASK_SECRET_KEY"],
+    SECRET_KEY=required_environment_value("FLASK_SECRET_KEY"),
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=(
-        os.environ.get("SESSION_COOKIE_SECURE", "true").lower() == "true"
+        environment_value("SESSION_COOKIE_SECURE", "true").lower() == "true"
     ),
 )
 
-app.config["LOGIN_USERNAME"] = os.environ["LOGIN_USERNAME"]
-app.config["LOGIN_PASSWORD_HASH"] = os.environ["LOGIN_PASSWORD_HASH"]
-app.config["PUBLIC_USERNAME"] = os.environ.get("PUBLIC_USERNAME", "public")
-app.config["PUBLIC_PASSWORD_HASH"] = os.environ.get("PUBLIC_PASSWORD_HASH")
+app.config["LOGIN_USERNAME"] = required_environment_value("LOGIN_USERNAME")
+app.config["LOGIN_PASSWORD_HASH"] = required_environment_value("LOGIN_PASSWORD_HASH")
+app.config["PUBLIC_USERNAME"] = environment_value("PUBLIC_USERNAME", "public")
+app.config["PUBLIC_PASSWORD_HASH"] = environment_value("PUBLIC_PASSWORD_HASH")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=10)
 
 
-DB_TARGET = os.environ.get("DB_TARGET", "mysql").strip().lower()
+DB_TARGET = environment_value("DB_TARGET", "mysql").strip().lower()
 
 if DB_TARGET not in ("mysql", "tidb"):
     raise RuntimeError("DB_TARGET must be mysql or tidb")
@@ -51,21 +73,21 @@ required_settings = (
 )
 
 for setting in required_settings:
-    if not os.environ.get(setting):
+    if not environment_value(setting):
         raise RuntimeError(f"Missing environment variable: {setting}")
 
 app.config["MYSQL"] = {
-    "host": os.environ["DB_HOST"],
-    "port": int(os.environ["DB_PORT"]),
-    "user": os.environ["DB_USER"],
-    "password": os.environ["DB_PASSWORD"],
-    "database": os.environ["DB_NAME"],
+    "host": environment_value("DB_HOST"),
+    "port": int(environment_value("DB_PORT")),
+    "user": environment_value("DB_USER"),
+    "password": environment_value("DB_PASSWORD"),
+    "database": environment_value("DB_NAME"),
     "connection_timeout": 10,
 }
 
 if DB_TARGET == "tidb":
     app.config["MYSQL"].update({
-        "ssl_ca": os.environ.get("DB_SSL_CA") or certifi.where(),
+        "ssl_ca": environment_value("DB_SSL_CA") or certifi.where(),
         "ssl_verify_cert": True,
         "ssl_verify_identity": True,
     })
