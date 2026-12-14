@@ -49,8 +49,10 @@ let currentUsername = 'guest';
 let publicVisibility = null;
 let quizDate = indiaToday();
 let quizLevel = 'Easy';
+let quizRunId = null;
 let quizQuestions = [];
 let quizAttempts = new Map();
+let quizSelections = new Map();
 let quizIndex = 0;
 let quizSelectedIndex = null;
 let quizLoading = false;
@@ -499,10 +501,17 @@ function renderQuiz() {
   const options = el('quiz-options');
   const feedback = el('quiz-feedback');
   const status = el('quiz-status');
+  const previousButton = el('quiz-previous');
   const nextButton = el('quiz-next');
+  const submitButton = el('quiz-submit');
+  const playAgainButton = el('quiz-play-again');
   const correctCount = [...quizAttempts.values()]
     .filter(attempt => attempt.is_correct).length;
   const attemptedCount = quizAttempts.size;
+  const allQuestionsAttempted = quizQuestions.length > 0 &&
+    quizQuestions.every(question => quizAttempts.has(question.question_id));
+  const showingResult = quizQuestions.length > 0 &&
+    quizIndex >= quizQuestions.length && allQuestionsAttempted;
   const progressBar = document.querySelector('.quiz-progress-track');
 
   el('quiz-today').textContent = quizDate
@@ -527,16 +536,27 @@ function renderQuiz() {
   });
 
   status.className = quizError ? 'quiz-status is-error' : 'quiz-status';
-  status.textContent = quizError || (quizLoading
-    ? 'Loading your saved questions or generating today’s challenge…'
-    : quizQuestions.length
-      ? 'Choose an answer to submit it. Your first answer is saved to your account.'
-      : 'Open Daily Practice to load a question set.');
+  status.textContent = quizError || (
+    quizLoading
+      ? 'Loading your saved questions or generating a new challenge…'
+      : showingResult
+        ? 'This play is complete. Start another play to get fresh questions.'
+        : quizQuestions.length
+          ? 'Choose an answer, then submit it. Your score is saved for this play.'
+          : 'Open Daily Practice to load a question set.'
+  );
 
   options.replaceChildren();
   feedback.className = 'quiz-feedback';
   feedback.textContent = '';
+  previousButton.hidden = true;
   nextButton.hidden = true;
+  submitButton.hidden = true;
+  playAgainButton.hidden = true;
+  previousButton.disabled = quizLoading || quizSaving;
+  nextButton.disabled = quizLoading || quizSaving;
+  submitButton.disabled = quizLoading || quizSaving || quizSelectedIndex === null;
+  playAgainButton.disabled = quizLoading || quizSaving;
   el('quiz-details-button').hidden = true;
   el('quiz-detailed-explanation').hidden = true;
   el('quiz-detailed-explanation').textContent = '';
@@ -550,14 +570,17 @@ function renderQuiz() {
     return;
   }
 
-  if (quizIndex >= quizQuestions.length) {
-    el('quiz-counter').textContent = 'Daily set complete';
+  if (showingResult) {
+    el('quiz-counter').textContent = 'Play complete';
     el('quiz-topic').textContent = 'Your result';
     el('quiz-difficulty-label').textContent = quizLevel;
     el('quiz-prompt').textContent =
       `You scored ${correctCount} out of ${quizQuestionCount}.`;
     feedback.className = 'quiz-feedback is-correct';
-    feedback.textContent = 'Your answers and explanations are saved in Attempt History.';
+    feedback.textContent =
+      'Your answers and explanations are saved in Attempt History.';
+    previousButton.hidden = false;
+    playAgainButton.hidden = false;
     return;
   }
 
@@ -568,6 +591,9 @@ function renderQuiz() {
   el('quiz-topic').textContent = question.topic;
   el('quiz-difficulty-label').textContent = quizLevel;
   el('quiz-prompt').textContent = question.prompt;
+  const selectedIndex = attempt
+    ? attempt.selected_index
+    : quizSelectedIndex;
 
   question.options.forEach((option, index) => {
     const button = document.createElement('button');
@@ -578,7 +604,7 @@ function renderQuiz() {
       'aria-checked',
       String(attempt
         ? attempt.selected_index === index
-        : quizSelectedIndex === index)
+        : selectedIndex === index)
     );
     button.textContent = option;
     button.disabled = Boolean(attempt) || quizSaving;
@@ -593,9 +619,18 @@ function renderQuiz() {
       button.classList.add('is-incorrect');
     }
 
-    button.addEventListener('click', () => submitQuizAnswer(index));
+    button.addEventListener('click', () => selectQuizAnswer(index));
     options.append(button);
   });
+
+  previousButton.hidden = quizIndex === 0;
+  previousButton.disabled = quizSaving || quizLoading;
+  nextButton.hidden = false;
+  nextButton.textContent = quizIndex === quizQuestions.length - 1
+    ? 'See results'
+    : 'Next';
+  nextButton.disabled = quizSaving || quizLoading ||
+    (quizIndex === quizQuestions.length - 1 && !allQuestionsAttempted);
 
   if (quizSaving) {
     feedback.textContent = 'Saving your answer…';
@@ -611,21 +646,25 @@ function renderQuiz() {
       : 'Show full explanation';
     el('quiz-detailed-explanation').textContent = attempt.detailed_explanation;
     el('quiz-detailed-explanation').hidden = !quizDetailsVisible;
-    nextButton.hidden = false;
-    nextButton.textContent = quizIndex === quizQuestionCount - 1
-      ? 'Finish daily quiz'
-      : 'Next question';
-  } else if (quizError) {
-    feedback.className = 'quiz-feedback is-incorrect';
-    feedback.textContent = quizError;
+  } else {
+    submitButton.hidden = false;
+    submitButton.disabled = quizSaving || quizLoading || selectedIndex === null;
+    if (quizError) {
+      feedback.className = 'quiz-feedback is-incorrect';
+      feedback.textContent = quizError;
+    } else if (selectedIndex !== null) {
+      feedback.textContent = 'Answer selected. Submit it to save your result.';
+    }
   }
 }
 
-async function loadDailyQuiz(level = quizLevel) {
+async function loadDailyQuiz(level = quizLevel, newPlay = false) {
   const requestNumber = ++quizRequestNumber;
   quizLevel = level;
   quizQuestions = [];
   quizAttempts = new Map();
+  quizSelections = new Map();
+  quizRunId = null;
   quizIndex = 0;
   quizSelectedIndex = null;
   quizError = '';
@@ -638,7 +677,7 @@ async function loadDailyQuiz(level = quizLevel) {
     const response = await apiFetch('/api/quiz/daily', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ difficulty: level }),
+      body: JSON.stringify({ difficulty: level, new_play: newPlay }),
       signal: AbortSignal.timeout(90000)
     });
     const data = await response.json();
@@ -648,6 +687,7 @@ async function loadDailyQuiz(level = quizLevel) {
     if (
       data.difficulty !== level ||
       typeof data.quiz_date !== 'string' ||
+      typeof data.run_id !== 'string' ||
       !Array.isArray(data.questions) ||
       data.questions.length !== quizQuestionCount ||
       !data.questions.every(validQuizQuestion) ||
@@ -658,6 +698,7 @@ async function loadDailyQuiz(level = quizLevel) {
     if (requestNumber !== quizRequestNumber) return;
 
     quizDate = data.quiz_date;
+    quizRunId = data.run_id;
     quizQuestions = data.questions;
     quizAttempts = new Map(data.attempts.map(attempt => [
       attempt.question_id,
@@ -666,7 +707,10 @@ async function loadDailyQuiz(level = quizLevel) {
     quizIndex = quizQuestions.findIndex(question =>
       !quizAttempts.has(question.question_id)
     );
-    if (quizIndex < 0) quizIndex = quizQuestionCount;
+    if (quizIndex < 0) quizIndex = quizQuestions.length;
+    quizSelectedIndex = quizSelections.get(
+      quizQuestions[quizIndex]?.question_id
+    ) ?? null;
   } catch (error) {
     if (requestNumber !== quizRequestNumber) return;
     quizError = error.message || 'Unable to load the daily quiz.';
@@ -678,9 +722,29 @@ async function loadDailyQuiz(level = quizLevel) {
   }
 }
 
+function selectQuizAnswer(selectedIndex) {
+  const question = quizQuestions[quizIndex];
+  if (
+    !question ||
+    quizAttempts.has(question.question_id) ||
+    quizSaving ||
+    !Number.isInteger(selectedIndex) ||
+    selectedIndex < 0 ||
+    selectedIndex > 3
+  ) {
+    return;
+  }
+
+  quizSelectedIndex = selectedIndex;
+  quizSelections.set(question.question_id, selectedIndex);
+  quizError = '';
+  renderQuiz();
+}
+
 async function submitQuizAnswer(selectedIndex) {
   const question = quizQuestions[quizIndex];
   if (
+    !quizRunId ||
     !question ||
     quizAttempts.has(question.question_id) ||
     quizSaving ||
@@ -703,6 +767,7 @@ async function submitQuizAnswer(selectedIndex) {
       body: JSON.stringify({
         quiz_date: quizDate,
         difficulty: quizLevel,
+        run_id: quizRunId,
         question_id: question.question_id,
         selected_index: selectedIndex
       })
@@ -729,11 +794,32 @@ async function submitQuizAnswer(selectedIndex) {
 function advanceQuiz() {
   if (quizSaving || !quizQuestions.length) return;
 
-  const nextIndex = quizQuestions.findIndex((question, index) =>
-    index > quizIndex && !quizAttempts.has(question.question_id)
-  );
-  quizIndex = nextIndex < 0 ? quizQuestionCount : nextIndex;
-  quizSelectedIndex = null;
+  if (quizIndex >= quizQuestions.length) return;
+  if (quizIndex === quizQuestions.length - 1) {
+    const allQuestionsAttempted = quizQuestions.every(question =>
+      quizAttempts.has(question.question_id)
+    );
+    if (!allQuestionsAttempted) return;
+    quizIndex = quizQuestions.length;
+  } else {
+    quizIndex += 1;
+  }
+  quizSelectedIndex = quizSelections.get(
+    quizQuestions[quizIndex]?.question_id
+  ) ?? null;
+  quizDetailsVisible = false;
+  quizError = '';
+  renderQuiz();
+  el('quiz-prompt').focus();
+}
+
+function goToPreviousQuizQuestion() {
+  if (quizSaving || !quizQuestions.length || quizIndex === 0) return;
+
+  quizIndex = Math.min(quizIndex - 1, quizQuestions.length - 1);
+  quizSelectedIndex = quizSelections.get(
+    quizQuestions[quizIndex]?.question_id
+  ) ?? null;
   quizDetailsVisible = false;
   quizError = '';
   renderQuiz();
@@ -1029,6 +1115,13 @@ document.querySelectorAll('[data-quiz-level]').forEach(button => {
   });
 });
 el('quiz-next').addEventListener('click', advanceQuiz);
+el('quiz-previous').addEventListener('click', goToPreviousQuizQuestion);
+el('quiz-submit').addEventListener('click', () => {
+  submitQuizAnswer(quizSelectedIndex);
+});
+el('quiz-play-again').addEventListener('click', () => {
+  loadDailyQuiz(quizLevel, true);
+});
 el('quiz-details-button').addEventListener('click', () => {
   quizDetailsVisible = !quizDetailsVisible;
   renderQuiz();

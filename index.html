@@ -284,13 +284,23 @@
                             </div>
 
                             <div class="quiz-actions">
+                                <button id="quiz-previous" class="quiz-button quiz-secondary" type="button" hidden>
+                                    Previous
+                                </button>
+                                <button id="quiz-submit" class="quiz-button quiz-secondary" type="button" hidden
+                                    disabled>
+                                    Submit answer
+                                </button>
                                 <button id="quiz-next" class="quiz-button quiz-primary" type="button" hidden>
-                                    Next question
+                                    Next
+                                </button>
+                                <button id="quiz-play-again" class="quiz-button quiz-secondary" type="button" hidden>
+                                    Play again with new questions
                                 </button>
                             </div>
                             <div class="quiz-footnote">
-                                <strong id="quiz-save-note">Attempts are saved in your account's TiDB database.</strong>
-                                <span>Choose an option to submit it immediately.</span>
+                                <strong id="quiz-save-note">Each play and its score are saved to your account.</strong>
+                                <span>Select an answer, submit it, and use Previous or Next to move through questions.</span>
                             </div>
                         </section>
                         <details id="quiz-history-folder" class="quiz-history-folder">

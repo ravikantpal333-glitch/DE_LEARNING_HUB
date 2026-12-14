@@ -487,6 +487,42 @@ def ensure_quiz_tables(cursor):
         )
     """)
     cursor.execute("""
+        CREATE TABLE IF NOT EXISTS daily_quiz_runs (
+            run_id CHAR(36) NOT NULL,
+            username VARCHAR(191) NOT NULL,
+            quiz_date DATE NOT NULL,
+            difficulty VARCHAR(16) NOT NULL,
+            questions_json LONGTEXT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (run_id),
+            KEY ix_daily_quiz_run_lookup (
+                username, quiz_date, difficulty, created_at
+            )
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS daily_quiz_run_attempts (
+            attempt_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            run_id CHAR(36) NOT NULL,
+            username VARCHAR(191) NOT NULL,
+            quiz_date DATE NOT NULL,
+            difficulty VARCHAR(16) NOT NULL,
+            question_id CHAR(36) NOT NULL,
+            topic VARCHAR(20) NOT NULL,
+            question_prompt TEXT NOT NULL,
+            options_json TEXT NOT NULL,
+            correct_index TINYINT UNSIGNED NOT NULL,
+            selected_index TINYINT UNSIGNED NOT NULL,
+            is_correct TINYINT(1) NOT NULL,
+            explanation TEXT NOT NULL,
+            detailed_explanation MEDIUMTEXT NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (attempt_id),
+            UNIQUE KEY uq_daily_quiz_run_attempt (run_id, question_id),
+            KEY ix_daily_quiz_run_history (username, created_at)
+        )
+    """)
+    cursor.execute("""
         CREATE TABLE IF NOT EXISTS daily_quiz_attempts (
             attempt_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             username VARCHAR(191) NOT NULL,
@@ -675,23 +711,30 @@ def serialize_quiz_attempt(row):
     }
 
 
-def quiz_attempt_rows(cursor, username, quiz_date, difficulty):
+def quiz_attempt_rows(cursor, run_id):
     cursor.execute("""
         SELECT attempt_id, quiz_date, difficulty, question_id, topic,
                question_prompt, options_json, correct_index, selected_index,
                is_correct, explanation, detailed_explanation, created_at
-        FROM daily_quiz_attempts
-        WHERE username = %s AND quiz_date = %s AND difficulty = %s
+        FROM daily_quiz_run_attempts
+        WHERE run_id = %s
         ORDER BY attempt_id
-    """, (username, quiz_date, difficulty))
+    """, (run_id,))
     return [serialize_quiz_attempt(row) for row in cursor.fetchall()]
 
 
-def daily_quiz_response(cursor, username, quiz_date, difficulty, questions):
-    attempts = quiz_attempt_rows(cursor, username, quiz_date, difficulty)
+def daily_quiz_response(
+    cursor,
+    run_id,
+    quiz_date,
+    difficulty,
+    questions,
+):
+    attempts = quiz_attempt_rows(cursor, run_id)
     return {
         "quiz_date": quiz_date.isoformat(),
         "difficulty": difficulty,
+        "run_id": run_id,
         "questions": [
             {
                 "question_id": question["question_id"],
@@ -711,6 +754,9 @@ def create_daily_quiz():
     difficulty = data.get("difficulty") if isinstance(data, dict) else None
     if difficulty not in QUIZ_LEVELS:
         return jsonify({"error": "Choose Easy, Medium, or Hard difficulty."}), 400
+    new_play = data.get("new_play", False)
+    if type(new_play) is not bool:
+        return jsonify({"error": "Invalid quiz play request."}), 400
 
     username = session["username"]
     try:
@@ -719,21 +765,38 @@ def create_daily_quiz():
                 ensure_quiz_tables(cursor)
                 now = database_now(cursor)
                 quiz_date = (now + timedelta(hours=5, minutes=30)).date()
-                cursor.execute("""
-                    SELECT questions_json
-                    FROM daily_quiz_sets
-                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
-                """, (username, quiz_date, difficulty))
-                saved_set = cursor.fetchone()
+                saved_run = None
+                if not new_play:
+                    cursor.execute("""
+                        SELECT run_id, questions_json
+                        FROM daily_quiz_runs
+                        WHERE username = %s AND quiz_date = %s AND difficulty = %s
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                    """, (username, quiz_date, difficulty))
+                    saved_run = cursor.fetchone()
 
-                if saved_set:
-                    questions = json.loads(saved_set["questions_json"])
+                if saved_run:
+                    run_id = saved_run["run_id"]
+                    questions = json.loads(saved_run["questions_json"])
                     response_data = daily_quiz_response(
-                        cursor, username, quiz_date, difficulty, questions
+                        cursor,
+                        run_id,
+                        quiz_date,
+                        difficulty,
+                        questions,
                     )
                     connection.commit()
                     return jsonify(response_data)
 
+                cursor.execute("""
+                    SELECT questions_json
+                    FROM daily_quiz_runs
+                    WHERE username = %s AND quiz_date >= %s
+                    ORDER BY created_at DESC
+                    LIMIT 30
+                """, (username, quiz_date - timedelta(days=30)))
+                recent_sets = cursor.fetchall()
                 cursor.execute("""
                     SELECT questions_json
                     FROM daily_quiz_sets
@@ -741,8 +804,9 @@ def create_daily_quiz():
                     ORDER BY quiz_date DESC
                     LIMIT 30
                 """, (username, quiz_date - timedelta(days=30)))
+                recent_sets.extend(cursor.fetchall())
                 recent_questions = []
-                for row in cursor.fetchall():
+                for row in recent_sets:
                     try:
                         saved_questions = json.loads(row["questions_json"])
                     except (json.JSONDecodeError, TypeError):
@@ -755,31 +819,29 @@ def create_daily_quiz():
                     )
 
         questions = generate_quiz_questions(difficulty, recent_questions)
+        run_id = str(uuid.uuid4())
 
         with mysql.connector.connect(**app.config["MYSQL"]) as connection:
             with connection.cursor(dictionary=True) as cursor:
                 ensure_quiz_tables(cursor)
                 cursor.execute("""
-                    INSERT INTO daily_quiz_sets
-                        (username, quiz_date, difficulty, questions_json)
-                    VALUES (%s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        questions_json = questions_json
+                    INSERT INTO daily_quiz_runs (
+                        run_id, username, quiz_date, difficulty, questions_json
+                    )
+                    VALUES (%s, %s, %s, %s, %s)
                 """, (
+                    run_id,
                     username,
                     quiz_date,
                     difficulty,
                     json.dumps(questions, ensure_ascii=True),
                 ))
-                cursor.execute("""
-                    SELECT questions_json
-                    FROM daily_quiz_sets
-                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
-                """, (username, quiz_date, difficulty))
-                saved_set = cursor.fetchone()
-                questions = json.loads(saved_set["questions_json"])
                 response_data = daily_quiz_response(
-                    cursor, username, quiz_date, difficulty, questions
+                    cursor,
+                    run_id,
+                    quiz_date,
+                    difficulty,
+                    questions,
                 )
             connection.commit()
 
@@ -801,11 +863,13 @@ def save_quiz_attempt():
         return jsonify({"error": "Quiz answer data is required."}), 400
 
     difficulty = data.get("difficulty")
+    run_id = data.get("run_id")
     question_id = data.get("question_id")
     selected_index = data.get("selected_index")
     quiz_date_text = data.get("quiz_date")
     if (
         difficulty not in QUIZ_LEVELS
+        or not isinstance(run_id, str)
         or not isinstance(question_id, str)
         or type(selected_index) is not int
         or not 0 <= selected_index < 4
@@ -814,11 +878,13 @@ def save_quiz_attempt():
         return jsonify({"error": "Invalid quiz answer data."}), 400
 
     try:
+        if str(uuid.UUID(run_id)) != run_id:
+            raise ValueError
         quiz_date = date.fromisoformat(quiz_date_text)
         if quiz_date.isoformat() != quiz_date_text:
             raise ValueError
     except ValueError:
-        return jsonify({"error": "Invalid quiz date."}), 400
+        return jsonify({"error": "Invalid quiz run or date."}), 400
 
     username = session["username"]
     try:
@@ -833,14 +899,15 @@ def save_quiz_attempt():
 
                 cursor.execute("""
                     SELECT questions_json
-                    FROM daily_quiz_sets
-                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
-                """, (username, quiz_date, difficulty))
-                saved_set = cursor.fetchone()
-                if not saved_set:
-                    return jsonify({"error": "Today's quiz set was not found."}), 404
+                    FROM daily_quiz_runs
+                    WHERE run_id = %s AND username = %s
+                      AND quiz_date = %s AND difficulty = %s
+                """, (run_id, username, quiz_date, difficulty))
+                saved_run = cursor.fetchone()
+                if not saved_run:
+                    return jsonify({"error": "Today's quiz run was not found."}), 404
 
-                questions = json.loads(saved_set["questions_json"])
+                questions = json.loads(saved_run["questions_json"])
                 question = next(
                     (
                         item for item in questions
@@ -856,23 +923,23 @@ def save_quiz_attempt():
                            question_prompt, options_json, correct_index,
                            selected_index, is_correct, explanation,
                            detailed_explanation, created_at
-                    FROM daily_quiz_attempts
-                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
-                      AND question_id = %s
-                """, (username, quiz_date, difficulty, question_id))
+                    FROM daily_quiz_run_attempts
+                    WHERE run_id = %s AND question_id = %s
+                """, (run_id, question_id))
                 saved_attempt = cursor.fetchone()
                 if not saved_attempt:
                     correct_index = question["correct_index"]
                     cursor.execute("""
-                        INSERT INTO daily_quiz_attempts (
-                            username, quiz_date, difficulty, question_id, topic,
-                            question_prompt, options_json, correct_index,
+                        INSERT INTO daily_quiz_run_attempts (
+                            run_id, username, quiz_date, difficulty, question_id,
+                            topic, question_prompt, options_json, correct_index,
                             selected_index, is_correct, explanation,
                             detailed_explanation
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         ON DUPLICATE KEY UPDATE attempt_id = attempt_id
                     """, (
+                        run_id,
                         username,
                         quiz_date,
                         difficulty,
@@ -891,18 +958,17 @@ def save_quiz_attempt():
                                question_prompt, options_json, correct_index,
                                selected_index, is_correct, explanation,
                                detailed_explanation, created_at
-                        FROM daily_quiz_attempts
-                        WHERE username = %s AND quiz_date = %s AND difficulty = %s
-                          AND question_id = %s
-                    """, (username, quiz_date, difficulty, question_id))
+                        FROM daily_quiz_run_attempts
+                        WHERE run_id = %s AND question_id = %s
+                    """, (run_id, question_id))
                     saved_attempt = cursor.fetchone()
 
                 cursor.execute("""
                     SELECT COUNT(*) AS attempted,
                            COALESCE(SUM(is_correct), 0) AS score
-                    FROM daily_quiz_attempts
-                    WHERE username = %s AND quiz_date = %s AND difficulty = %s
-                """, (username, quiz_date, difficulty))
+                    FROM daily_quiz_run_attempts
+                    WHERE run_id = %s
+                """, (run_id,))
                 totals = cursor.fetchone()
                 result = {
                     "attempt": serialize_quiz_attempt(saved_attempt),
@@ -934,20 +1000,33 @@ def get_quiz_history():
         with mysql.connector.connect(**app.config["MYSQL"]) as connection:
             with connection.cursor(dictionary=True) as cursor:
                 ensure_quiz_tables(cursor)
-                cursor.execute(f"""
-                    SELECT attempt_id, quiz_date, difficulty, question_id, topic,
-                           question_prompt, options_json, correct_index,
-                           selected_index, is_correct, explanation,
-                           detailed_explanation, created_at
-                    FROM daily_quiz_attempts
-                    WHERE username = %s
-                    ORDER BY attempt_id DESC
-                    LIMIT {limit}
-                """, (session["username"],))
-                history = [
-                    serialize_quiz_attempt(row)
-                    for row in cursor.fetchall()
-                ]
+                history = []
+                for table in (
+                    "daily_quiz_run_attempts",
+                    "daily_quiz_attempts",
+                ):
+                    cursor.execute(f"""
+                        SELECT attempt_id, quiz_date, difficulty, question_id, topic,
+                               question_prompt, options_json, correct_index,
+                               selected_index, is_correct, explanation,
+                               detailed_explanation, created_at
+                        FROM {table}
+                        WHERE username = %s
+                        ORDER BY created_at DESC, attempt_id DESC
+                        LIMIT {limit}
+                    """, (session["username"],))
+                    history.extend(
+                        serialize_quiz_attempt(row)
+                        for row in cursor.fetchall()
+                    )
+                history.sort(
+                    key=lambda attempt: (
+                        attempt["created_at"],
+                        attempt["attempt_id"],
+                    ),
+                    reverse=True,
+                )
+                history = history[:limit]
             connection.commit()
         return jsonify({"attempts": history})
     except (ValueError, TypeError, KeyError):

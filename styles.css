@@ -799,6 +799,11 @@ nav a[aria-current] {
     cursor: not-allowed;
 }
 
+.quiz-secondary:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
 .quiz-secondary {
     background: white;
     color: #3e6153;

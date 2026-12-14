@@ -2,6 +2,7 @@ import json
 import os
 import unittest
 from datetime import date, datetime
+import uuid
 from unittest.mock import patch
 
 
@@ -21,13 +22,16 @@ for name, value in {
 import server
 
 
-def quiz_payload():
+def quiz_payload(version=0):
     questions = []
     for index in range(server.QUIZ_QUESTION_COUNT):
         topic = "Python" if index < 3 else "SQL"
         questions.append({
             "topic": topic,
-            "prompt": f"How does {topic} concept number {index} work in a data pipeline?",
+            "prompt": (
+                f"How does {topic} concept number {index} version {version} "
+                "work in a data pipeline?"
+            ),
             "options": [
                 f"Option {index} A",
                 f"Option {index} B",
@@ -67,6 +71,41 @@ class FakeCursor:
         if "SELECT UTC_TIMESTAMP(6) AS NOW" in sql:
             self.result = {"now": datetime(2026, 1, 15, 12, 0, 0)}
             return
+        if sql.startswith("SELECT RUN_ID, QUESTIONS_JSON FROM DAILY_QUIZ_RUNS"):
+            username, quiz_date, difficulty = params
+            matches = [
+                row for row in self.database["runs"].values()
+                if row["username"] == username
+                and row["quiz_date"] == quiz_date
+                and row["difficulty"] == difficulty
+            ]
+            self.result = matches[-1] if matches else None
+            return
+        if (
+            sql.startswith("SELECT QUESTIONS_JSON FROM DAILY_QUIZ_RUNS")
+            and "WHERE RUN_ID = %S" in sql
+        ):
+            run_id, username, quiz_date, difficulty = params
+            row = self.database["runs"].get(run_id)
+            if (
+                row
+                and row["username"] == username
+                and row["quiz_date"] == quiz_date
+                and row["difficulty"] == difficulty
+            ):
+                self.result = row
+            return
+        if sql.startswith("SELECT QUESTIONS_JSON FROM DAILY_QUIZ_RUNS"):
+            username, since = params
+            matches = [
+                row for row in self.database["runs"].values()
+                if row["username"] == username and row["quiz_date"] >= since
+            ]
+            self.rows = [
+                {"questions_json": row["questions_json"]}
+                for row in matches[-30:]
+            ]
+            return
         if sql.startswith("SELECT QUESTIONS_JSON FROM DAILY_QUIZ_SETS"):
             username = params[0]
             if "QUIZ_DATE >=" in sql:
@@ -81,20 +120,79 @@ class FakeCursor:
                     (username, params[1], params[2])
                 )
             return
-        if sql.startswith("INSERT INTO DAILY_QUIZ_SETS"):
-            key = (params[0], params[1], params[2])
-            self.database["sets"].setdefault(key, {
-                "questions_json": params[3],
-            })
+        if sql.startswith("INSERT INTO DAILY_QUIZ_RUNS"):
+            run_id, username, quiz_date, difficulty, questions_json = params
+            self.database["runs"][run_id] = {
+                "run_id": run_id,
+                "username": username,
+                "quiz_date": quiz_date,
+                "difficulty": difficulty,
+                "questions_json": questions_json,
+                "created_at": datetime(2026, 1, 15, 12, 0, 0),
+            }
             return
-        if "FROM DAILY_QUIZ_ATTEMPTS" in sql:
+        if "FROM DAILY_QUIZ_RUN_ATTEMPTS" in sql:
             if "COUNT(*) AS ATTEMPTED" in sql:
-                entries = self._matching_attempts(params[:3])
+                entries = self._matching_run_attempts(params[0])
                 self.result = {
                     "attempted": len(entries),
                     "score": sum(row["is_correct"] for row in entries),
                 }
-            elif "ORDER BY ATTEMPT_ID DESC" in sql:
+            elif "WHERE USERNAME = %S" in sql:
+                username = params[0]
+                entries = [
+                    row for row in self.database["run_attempts"]
+                    if row["username"] == username
+                ]
+                limit = int(sql.rsplit("LIMIT ", 1)[1])
+                self.rows = sorted(
+                    entries,
+                    key=lambda row: (row["created_at"], row["attempt_id"]),
+                    reverse=True,
+                )[:limit]
+            elif "AND QUESTION_ID = %S" in sql:
+                run_id, question_id = params
+                entries = [
+                    row for row in self.database["run_attempts"]
+                    if row["run_id"] == run_id
+                    and row["question_id"] == question_id
+                ]
+                self.result = entries[0] if entries else None
+            else:
+                run_id = params[0]
+                self.rows = sorted(
+                    self._matching_run_attempts(run_id),
+                    key=lambda row: row["attempt_id"],
+                )
+            return
+        if sql.startswith("INSERT INTO DAILY_QUIZ_RUN_ATTEMPTS"):
+            row = {
+                "attempt_id": self.database["next_attempt_id"],
+                "run_id": params[0],
+                "username": params[1],
+                "quiz_date": params[2],
+                "difficulty": params[3],
+                "question_id": params[4],
+                "topic": params[5],
+                "question_prompt": params[6],
+                "options_json": params[7],
+                "correct_index": params[8],
+                "selected_index": params[9],
+                "is_correct": params[10],
+                "explanation": params[11],
+                "detailed_explanation": params[12],
+                "created_at": datetime(2026, 1, 15, 12, 0, 0),
+            }
+            key = (row["run_id"], row["question_id"])
+            if not any(
+                (saved["run_id"], saved["question_id"]) == key
+                for saved in self.database["run_attempts"]
+            ):
+                self.database["run_attempts"].append(row)
+                self.database["next_attempt_id"] += 1
+            return
+        if "FROM DAILY_QUIZ_ATTEMPTS" in sql:
+            if "WHERE USERNAME = %S" in sql:
                 username = params[0]
                 entries = [
                     row for row in self.database["attempts"]
@@ -103,53 +201,16 @@ class FakeCursor:
                 limit = int(sql.rsplit("LIMIT ", 1)[1])
                 self.rows = sorted(
                     entries,
-                    key=lambda row: row["attempt_id"],
+                    key=lambda row: (row["created_at"], row["attempt_id"]),
                     reverse=True,
                 )[:limit]
-            else:
-                username, quiz_date, difficulty = params[:3]
-                entries = self._matching_attempts(
-                    (username, quiz_date, difficulty)
-                )
-                if len(params) == 4:
-                    entries = [
-                        row for row in entries
-                        if row["question_id"] == params[3]
-                    ]
-                self.result = entries[0] if entries else None
-            return
-        if sql.startswith("INSERT INTO DAILY_QUIZ_ATTEMPTS"):
-            row = {
-                "attempt_id": self.database["next_attempt_id"],
-                "username": params[0],
-                "quiz_date": params[1],
-                "difficulty": params[2],
-                "question_id": params[3],
-                "topic": params[4],
-                "question_prompt": params[5],
-                "options_json": params[6],
-                "correct_index": params[7],
-                "selected_index": params[8],
-                "is_correct": params[9],
-                "explanation": params[10],
-                "detailed_explanation": params[11],
-                "created_at": datetime(2026, 1, 15, 12, 0, 0),
-            }
-            key = (row["username"], row["quiz_date"], row["difficulty"], row["question_id"])
-            if not any(
-                (saved["username"], saved["quiz_date"], saved["difficulty"],
-                 saved["question_id"]) == key
-                for saved in self.database["attempts"]
-            ):
-                self.database["attempts"].append(row)
-                self.database["next_attempt_id"] += 1
             return
         raise AssertionError(f"Unexpected SQL in test fake: {sql}")
 
-    def _matching_attempts(self, key):
+    def _matching_run_attempts(self, run_id):
         return [
-            row for row in self.database["attempts"]
-            if (row["username"], row["quiz_date"], row["difficulty"]) == key
+            row for row in self.database["run_attempts"]
+            if row["run_id"] == run_id
         ]
 
     def fetchone(self):
@@ -180,6 +241,8 @@ class QuizApiTests(unittest.TestCase):
     def setUp(self):
         self.database = {
             "sets": {},
+            "runs": {},
+            "run_attempts": [],
             "attempts": [],
             "next_attempt_id": 1,
         }
@@ -243,17 +306,76 @@ class QuizApiTests(unittest.TestCase):
             [question["question_id"] for question in first_questions],
             [question["question_id"] for question in second.get_json()["questions"]],
         )
+        self.assertEqual(
+            first.get_json()["run_id"],
+            second.get_json()["run_id"],
+        )
 
-    def test_attempt_is_server_scored_idempotent_and_saved_to_history(self):
+    def test_new_play_creates_an_independent_question_set(self):
+        responses = []
+        for version in range(2):
+            payload = quiz_payload(version)
+            responses.append(type("Response", (), {
+                "status_code": 200,
+                "json": lambda self, body={
+                    "candidates": [{
+                        "content": {
+                            "parts": [{"text": json.dumps(payload)}],
+                        },
+                    }],
+                }: body,
+            })())
+
+        with patch.object(
+            server.requests,
+            "post",
+            side_effect=responses,
+        ) as provider:
+            first = self.post_json("/api/quiz/daily", {"difficulty": "Easy"})
+            first_question = first.get_json()["questions"][0]
+            first_run_id = first.get_json()["run_id"]
+            answer = self.post_json(
+                "/api/quiz/attempts",
+                {
+                    "quiz_date": first.get_json()["quiz_date"],
+                    "difficulty": "Easy",
+                    "run_id": first_run_id,
+                    "question_id": first_question["question_id"],
+                    "selected_index": 0,
+                },
+            )
+            second = self.post_json(
+                "/api/quiz/daily",
+                {"difficulty": "Easy", "new_play": True},
+            )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(answer.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(provider.call_count, 2)
+        self.assertNotEqual(first.get_json()["run_id"], second.get_json()["run_id"])
+        self.assertNotEqual(
+            first.get_json()["questions"][0]["question_id"],
+            second.get_json()["questions"][0]["question_id"],
+        )
+        self.assertEqual(second.get_json()["attempts"], [])
+
+    def test_attempt_is_scored_per_run_and_saved_to_history(self):
         questions = server.validate_generated_questions(quiz_payload(), [])
         quiz_date = date(2026, 1, 15)
-        self.database["sets"][("public-test", quiz_date, "Easy")] = {
+        run_id = str(uuid.uuid4())
+        self.database["runs"][run_id] = {
+            "run_id": run_id,
+            "username": "public-test",
+            "quiz_date": quiz_date,
+            "difficulty": "Easy",
             "questions_json": json.dumps(questions),
         }
         question = questions[0]
         payload = {
             "quiz_date": quiz_date.isoformat(),
             "difficulty": "Easy",
+            "run_id": run_id,
             "question_id": question["question_id"],
             "selected_index": question["correct_index"],
         }
@@ -267,7 +389,7 @@ class QuizApiTests(unittest.TestCase):
         self.assertTrue(first.get_json()["attempt"]["is_correct"])
         self.assertEqual(duplicate.status_code, 200)
         self.assertTrue(duplicate.get_json()["attempt"]["is_correct"])
-        self.assertEqual(len(self.database["attempts"]), 1)
+        self.assertEqual(len(self.database["run_attempts"]), 1)
         self.assertEqual(len(history.get_json()["attempts"]), 1)
         with self.client.session_transaction() as session:
             session["username"] = "another-account"
